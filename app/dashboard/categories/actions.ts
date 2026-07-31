@@ -2,7 +2,6 @@
 
 import {
   findDuplicateCategory,
-  normalizeCategoryName,
 } from "@/lib/categories/utils";
 import type { Category, CategoryFormData, CategoryType } from "@/lib/types/category";
 import { createClient } from "@/lib/supabase/server";

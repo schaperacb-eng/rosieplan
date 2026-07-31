@@ -10,7 +10,6 @@ import type {
   Budget,
   BudgetItem,
   PrintExpenseCategoryRow,
-  PrintLoanPaymentRow,
   PrintSummaryOverview,
 } from "@/lib/types/budget";
 import type { LoanPayment } from "@/lib/types/loan";

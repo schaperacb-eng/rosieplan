@@ -338,7 +338,6 @@ export default function BudgetDashboard({
             rows={rows}
             monthKey={monthKey}
             categorySummary={categorySummary}
-            items={localItems}
             categories={localCategories}
             savingsAccounts={savingsAccounts}
             activeLoans={activeLoans}
@@ -551,7 +550,6 @@ function LedgerSection({
   rows,
   monthKey,
   categorySummary,
-  items,
   categories,
   savingsAccounts,
   activeLoans,
@@ -569,7 +567,6 @@ function LedgerSection({
   rows: LedgerRow[];
   monthKey: string;
   categorySummary: CategorySummary;
-  items: BudgetItem[];
   categories: Category[];
   savingsAccounts: SavingsAccount[];
   activeLoans: Loan[];

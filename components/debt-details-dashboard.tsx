@@ -85,46 +85,31 @@ export default function DebtDetailsDashboard({
   });
 
   const historicalAmortization = useMemo(
-    () => generateHistoricalAmortizationSchedule(loan),
-    [
-      initialLoan.original_balance,
-      initialLoan.regular_payment,
-      initialLoan.annual_interest_rate,
-      initialLoan.payment_frequency,
-      initialLoan.first_payment_date,
-      initialLoan.due_day,
-      initialLoan.term_months,
-    ],
+    () =>
+      generateHistoricalAmortizationSchedule(
+        normalizeLoan(initialLoan as unknown as Record<string, unknown>),
+      ),
+    [initialLoan],
   );
 
   const payoffProjection = useMemo(
-    () => generateRemainingPayoffProjection(loan, { maxPayments: 120 }),
-    [
-      initialLoan.current_balance,
-      initialLoan.regular_payment,
-      initialLoan.annual_interest_rate,
-      initialLoan.payment_frequency,
-      initialLoan.first_payment_date,
-      initialLoan.due_day,
-      initialLoan.planned_extra_payment,
-      initialLoan.balance_as_of_date,
-    ],
+    () =>
+      generateRemainingPayoffProjection(
+        normalizeLoan(initialLoan as unknown as Record<string, unknown>),
+        { maxPayments: 120 },
+      ),
+    [initialLoan],
   );
 
   const planner = useMemo(
     () =>
       calculateExtraPaymentPlanner({
-        loan,
+        loan: normalizeLoan(initialLoan as unknown as Record<string, unknown>),
         additionalPerPeriod: Number(extraPerPeriod || 0),
         oneTimeExtraPayment: Number(oneTimeExtra || 0),
         oneTimeExtraDate: oneTimeDate || null,
       }),
-    [
-      initialLoan,
-      extraPerPeriod,
-      oneTimeExtra,
-      oneTimeDate,
-    ],
+    [initialLoan, extraPerPeriod, oneTimeExtra, oneTimeDate],
   );
 
   const paymentTotals = payments.reduce(

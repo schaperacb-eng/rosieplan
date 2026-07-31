@@ -3,6 +3,7 @@
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import Link from "next/link";
 import { afterEach, describe, expect, it } from "vitest";
 import CollapsibleSection from "@/components/collapsible-section";
 
@@ -48,7 +49,7 @@ describe("CollapsibleSection", () => {
       <CollapsibleSection
         title="Debt Snapshot"
         defaultOpen
-        action={<a href="/dashboard/debt">View All Debt</a>}
+        action={<Link href="/dashboard/debt">View All Debt</Link>}
       >
         <p>Snapshot content</p>
       </CollapsibleSection>,

@@ -6,7 +6,7 @@ import type {
   CategorySummary,
   CategorySummaryRow,
 } from "@/lib/types/budget";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 type LedgerCategorySummaryProps = {
   summary: CategorySummary;
@@ -16,6 +16,33 @@ type LedgerCategorySummaryProps = {
 type CategorySummaryView = "chart" | "table" | "both";
 
 const CATEGORY_SUMMARY_VIEW_KEY = "rosieplan-category-summary-view";
+
+const categorySummaryViewListeners = new Set<() => void>();
+
+function subscribeToCategorySummaryView(onStoreChange: () => void) {
+  categorySummaryViewListeners.add(onStoreChange);
+  return () => {
+    categorySummaryViewListeners.delete(onStoreChange);
+  };
+}
+
+function emitCategorySummaryViewChange() {
+  for (const listener of categorySummaryViewListeners) {
+    listener();
+  }
+}
+
+function readCategorySummaryView(): CategorySummaryView {
+  const stored = window.localStorage.getItem(CATEGORY_SUMMARY_VIEW_KEY);
+  if (stored === "chart" || stored === "table" || stored === "both") {
+    return stored;
+  }
+  return "both";
+}
+
+function getCategorySummaryViewServerSnapshot(): CategorySummaryView {
+  return "both";
+}
 
 const secondaryButtonClassName =
   "rounded-full border border-sage-200 bg-white px-4 py-2 text-sm font-medium text-sage-700 transition-colors hover:bg-sage-50";
@@ -55,18 +82,15 @@ export default function LedgerCategorySummary({
   summary,
   monthLabel,
 }: LedgerCategorySummaryProps) {
-  const [view, setView] = useState<CategorySummaryView>("both");
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem(CATEGORY_SUMMARY_VIEW_KEY);
-    if (stored === "chart" || stored === "table" || stored === "both") {
-      setView(stored);
-    }
-  }, []);
+  const view = useSyncExternalStore(
+    subscribeToCategorySummaryView,
+    readCategorySummaryView,
+    getCategorySummaryViewServerSnapshot,
+  );
 
   const handleViewChange = (nextView: CategorySummaryView) => {
-    setView(nextView);
     window.localStorage.setItem(CATEGORY_SUMMARY_VIEW_KEY, nextView);
+    emitCategorySummaryViewChange();
   };
 
   const hasItems =

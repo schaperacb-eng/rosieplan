@@ -41,7 +41,7 @@ import {
   normalizeSavingsDirection,
 } from "@/lib/savings/utils";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 
 const inputClassName = budgetInputClassName;
 
@@ -124,25 +124,31 @@ export default function BudgetDashboard({
   );
   const [localItems, setLocalItems] = useState(items);
   const [localCategories, setLocalCategories] = useState(categories);
+  const serverBeginningBalance = Number(budget?.beginning_balance ?? 0);
   const [localBeginningBalance, setLocalBeginningBalance] = useState(
-    Number(budget?.beginning_balance ?? 0),
+    serverBeginningBalance,
   );
+  const [previousItems, setPreviousItems] = useState(items);
+  const [previousCategories, setPreviousCategories] = useState(categories);
+  const [previousServerBeginningBalance, setPreviousServerBeginningBalance] =
+    useState(serverBeginningBalance);
+
+  if (items !== previousItems) {
+    setPreviousItems(items);
+    setLocalItems(items);
+  }
+
+  if (categories !== previousCategories) {
+    setPreviousCategories(categories);
+    setLocalCategories(categories);
+  }
+
+  if (serverBeginningBalance !== previousServerBeginningBalance) {
+    setPreviousServerBeginningBalance(serverBeginningBalance);
+    setLocalBeginningBalance(serverBeginningBalance);
+  }
 
   const nextMonthKey = shiftMonthKey(monthKey, 1);
-
-  useEffect(() => {
-    setLocalItems(items);
-  }, [items]);
-
-  useEffect(() => {
-    setLocalCategories(categories);
-  }, [categories]);
-
-  useEffect(() => {
-    if (budget) {
-      setLocalBeginningBalance(Number(budget.beginning_balance ?? 0));
-    }
-  }, [budget]);
 
   const { rows, summary } = useMemo(
     () => buildLedger(localBeginningBalance, localItems),
@@ -465,11 +471,8 @@ function CompactBeginningBalanceControl({
   isPending: boolean;
   onSave: (value: number) => void;
 }) {
-  const [value, setValue] = useState(String(beginningBalance));
-
-  useEffect(() => {
-    setValue(String(beginningBalance));
-  }, [beginningBalance]);
+  const [draftValue, setDraftValue] = useState<string | null>(null);
+  const value = draftValue ?? String(beginningBalance);
 
   return (
     <section className="rounded-xl border border-sage-100 bg-white px-4 py-3 shadow-sm">
@@ -478,6 +481,7 @@ function CompactBeginningBalanceControl({
         onSubmit={(event) => {
           event.preventDefault();
           onSave(Number(value));
+          setDraftValue(null);
         }}
       >
         <label
@@ -492,7 +496,7 @@ function CompactBeginningBalanceControl({
           step="0.01"
           required
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => setDraftValue(event.target.value)}
           className={`${inputClassName} sm:max-w-[12rem]`}
         />
         <button

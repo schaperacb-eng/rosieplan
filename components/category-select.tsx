@@ -47,7 +47,6 @@ export default function CategorySelect({
   const [newCategoryType, setNewCategoryType] = useState<CategoryType>(
     itemType === "income" ? "income" : "expense",
   );
-  const [isMounted, setIsMounted] = useState(false);
 
   const options = useMemo(
     () => buildCategoryOptions(categories, itemType, value),
@@ -60,14 +59,6 @@ export default function CategorySelect({
   );
 
   const hasSavedCategories = savedCategoriesForType.length > 0;
-
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  useEffect(() => {
-    setNewCategoryType(itemType === "income" ? "income" : "expense");
-  }, [itemType]);
 
   useEffect(() => {
     if (!showAddModal) {
@@ -260,7 +251,9 @@ export default function CategorySelect({
         )}
       </div>
 
-      {isMounted && modal ? createPortal(modal, document.body) : null}
+      {typeof window !== "undefined" && modal
+        ? createPortal(modal, document.body)
+        : null}
     </>
   );
 }

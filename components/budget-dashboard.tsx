@@ -1,0 +1,929 @@
+"use client";
+
+import {
+  addBudgetItem,
+  copyBudgetToNextMonth,
+  createBudget,
+  deleteBudgetItem,
+  toggleBudgetItemCleared,
+  updateBeginningBalance,
+  updateBudgetItem,
+} from "@/app/dashboard/actions";
+import {
+  buildCategorySummary,
+  buildLedger,
+  formatCurrency,
+  formatMonthLabel,
+  formatTransactionDate,
+  normalizeTransactionDate,
+  parseBudgetAmountInput,
+  shiftMonthKey,
+} from "@/lib/budget/utils";
+import LedgerCategorySummary from "@/components/ledger-category-summary";
+import AddBudgetRowCard, { ItemFormFields } from "@/components/add-budget-row-card";
+import {
+  budgetInputClassName,
+  type ItemFormState,
+} from "@/lib/budget/item-form";
+import type {
+  Budget,
+  BudgetItem,
+  BudgetItemFormData,
+  CategorySummary,
+  LedgerRow,
+  LedgerSummary,
+} from "@/lib/types/budget";
+import type { Category } from "@/lib/types/category";
+import type { Loan, LoanPaymentType } from "@/lib/types/loan";
+import type { SavingsAccount } from "@/lib/types/savings";
+import {
+  isIncompleteSavingsItem,
+  normalizeSavingsDirection,
+} from "@/lib/savings/utils";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition } from "react";
+
+const inputClassName = budgetInputClassName;
+
+const secondaryButtonClassName =
+  "rounded-full border border-sage-200 bg-white px-4 py-2 text-sm font-medium text-sage-700 transition-colors hover:bg-sage-50 disabled:cursor-not-allowed disabled:opacity-60";
+
+const dangerButtonClassName =
+  "rounded-full border border-rosie-200 bg-white px-4 py-2 text-sm font-medium text-rosie-600 transition-colors hover:bg-rosie-50 disabled:cursor-not-allowed disabled:opacity-60";
+
+const ledgerHeaderCellClassName =
+  "sticky top-0 z-30 border-b border-sage-100 bg-cream/95 px-3 py-3 font-medium backdrop-blur-sm";
+
+const ledgerFrozenHeaderDateClassName =
+  "md:sticky md:left-0 md:z-40 md:min-w-[var(--ledger-date-col-width)] md:w-[var(--ledger-date-col-width)]";
+
+const ledgerFrozenHeaderDescClassName =
+  "md:sticky md:left-[var(--ledger-date-col-width)] md:z-40 md:min-w-[var(--ledger-desc-col-width)] md:max-w-[var(--ledger-desc-col-width)] md:shadow-[4px_0_8px_-4px_rgba(79,107,69,0.18)]";
+
+function getLedgerRowSurfaceClasses(
+  rowIndex: number,
+  isHighlighted: boolean,
+  isEditing = false,
+): { row: string; stickyCell: string } {
+  if (isEditing) {
+    return {
+      row: "bg-cream/60",
+      stickyCell: "bg-cream/60",
+    };
+  }
+
+  if (isHighlighted) {
+    return {
+      row: "bg-rosie-50/80 ring-1 ring-inset ring-rosie-200",
+      stickyCell: "bg-rosie-50/80",
+    };
+  }
+
+  if (rowIndex % 2 === 0) {
+    return {
+      row: "bg-white",
+      stickyCell: "bg-white",
+    };
+  }
+
+  return {
+    row: "bg-cream/45",
+    stickyCell: "bg-cream/45",
+  };
+}
+
+type BudgetDashboardProps = {
+  monthKey: string;
+  budget: Budget | null;
+  items: BudgetItem[];
+  categories: Category[];
+  savingsAccounts: SavingsAccount[];
+  activeLoans: Loan[];
+  userEmail: string;
+};
+
+export default function BudgetDashboard({
+  monthKey,
+  budget,
+  items,
+  categories,
+  savingsAccounts,
+  activeLoans,
+  userEmail,
+}: BudgetDashboardProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [copySuccess, setCopySuccess] = useState<{
+    message: string;
+    nextMonthKey: string;
+  } | null>(null);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [activeLedgerTab, setActiveLedgerTab] = useState<"ledger" | "category-summary">(
+    "ledger",
+  );
+  const [localItems, setLocalItems] = useState(items);
+  const [localCategories, setLocalCategories] = useState(categories);
+  const [localBeginningBalance, setLocalBeginningBalance] = useState(
+    Number(budget?.beginning_balance ?? 0),
+  );
+
+  const nextMonthKey = shiftMonthKey(monthKey, 1);
+
+  useEffect(() => {
+    setLocalItems(items);
+  }, [items]);
+
+  useEffect(() => {
+    setLocalCategories(categories);
+  }, [categories]);
+
+  useEffect(() => {
+    if (budget) {
+      setLocalBeginningBalance(Number(budget.beginning_balance ?? 0));
+    }
+  }, [budget]);
+
+  const { rows, summary } = useMemo(
+    () => buildLedger(localBeginningBalance, localItems),
+    [localBeginningBalance, localItems],
+  );
+
+  const categorySummary = useMemo(
+    () => buildCategorySummary(localItems),
+    [localItems],
+  );
+
+  const runAction = (
+    action: () => Promise<{ error?: string }>,
+    onSuccess?: () => void,
+  ) => {
+    setError(null);
+    setCopySuccess(null);
+    startTransition(async () => {
+      const result = await action();
+      if (result.error) {
+        setError(result.error);
+      } else {
+        onSuccess?.();
+        router.refresh();
+      }
+    });
+  };
+
+  const goToMonth = (targetMonth: string) => {
+    setCopySuccess(null);
+    router.push(`/dashboard?month=${targetMonth}`);
+  };
+
+  const handleCopyToNextMonth = () => {
+    if (!budget) {
+      return;
+    }
+
+    setError(null);
+    setCopySuccess(null);
+    startTransition(async () => {
+      const result = await copyBudgetToNextMonth(budget.id, monthKey);
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+
+      if (result.message && result.nextMonthKey) {
+        setCopySuccess({
+          message: result.message,
+          nextMonthKey: result.nextMonthKey,
+        });
+      }
+
+      router.refresh();
+    });
+  };
+
+  const handleToggleCleared = (itemId: string, cleared: boolean) => {
+    setLocalItems((current) =>
+      current.map((item) =>
+        item.id === itemId ? { ...item, paid: cleared } : item,
+      ),
+    );
+
+    setError(null);
+    startTransition(async () => {
+      const result = await toggleBudgetItemCleared(itemId, cleared, monthKey);
+      if (result.error) {
+        setError(result.error);
+        setLocalItems(items);
+        return;
+      }
+      router.refresh();
+    });
+  };
+
+  const handleCategoryCreated = (category: Category) => {
+    setLocalCategories((current) => {
+      if (current.some((existing) => existing.id === category.id)) {
+        return current;
+      }
+
+      return [...current, category].sort((left, right) =>
+        left.name.localeCompare(right.name),
+      );
+    });
+    router.refresh();
+  };
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-sm font-medium text-rosie-500">Monthly ledger</p>
+          <h1 className="mt-1 text-3xl font-bold text-sage-700">
+            {formatMonthLabel(monthKey)}
+          </h1>
+          <p className="mt-2 text-sage-600">
+            Signed in as{" "}
+            <span className="font-medium text-sage-700">{userEmail}</span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => goToMonth(shiftMonthKey(monthKey, -1))}
+            className={secondaryButtonClassName}
+          >
+            Previous month
+          </button>
+          <button
+            type="button"
+            onClick={() => goToMonth(nextMonthKey)}
+            className={secondaryButtonClassName}
+          >
+            Next month
+          </button>
+        </div>
+      </div>
+
+      {copySuccess && (
+        <div className="rounded-2xl border border-sage-200 bg-sage-50 px-5 py-4">
+          <p className="text-sm font-medium text-sage-700">{copySuccess.message}</p>
+          <button
+            type="button"
+            onClick={() => goToMonth(copySuccess.nextMonthKey)}
+            className="mt-3 rounded-full bg-rosie-500 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-rosie-600"
+          >
+            Open {formatMonthLabel(copySuccess.nextMonthKey)}
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <p className="rounded-xl bg-rosie-50 px-4 py-3 text-sm text-rosie-600">
+          {error}
+        </p>
+      )}
+
+      {!budget ? (
+        <CreateBudgetCard
+          monthKey={monthKey}
+          isPending={isPending}
+          onCreate={(beginningBalance) =>
+            runAction(() => createBudget(monthKey, beginningBalance))
+          }
+        />
+      ) : (
+        <>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleCopyToNextMonth}
+              disabled={isPending}
+              className="rounded-full bg-rosie-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-rosie-600 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isPending ? "Copying..." : "Copy to Next Month"}
+            </button>
+          </div>
+
+          <BudgetMonthlySummaryGrid summary={summary} />
+
+          <CompactBeginningBalanceControl
+            beginningBalance={localBeginningBalance}
+            isPending={isPending}
+            onSave={(value) => {
+              setLocalBeginningBalance(value);
+              runAction(() =>
+                updateBeginningBalance(budget.id, value, monthKey),
+              );
+            }}
+          />
+
+          <AddBudgetRowCard
+            categories={localCategories}
+            savingsAccounts={savingsAccounts}
+            activeLoans={activeLoans}
+            onCategoryCreated={handleCategoryCreated}
+            onAdd={(formData) => addBudgetItem(budget.id, monthKey, formData)}
+          />
+
+          <LedgerSection
+            activeTab={activeLedgerTab}
+            onTabChange={setActiveLedgerTab}
+            rows={rows}
+            monthKey={monthKey}
+            categorySummary={categorySummary}
+            items={localItems}
+            categories={localCategories}
+            savingsAccounts={savingsAccounts}
+            activeLoans={activeLoans}
+            isPending={isPending}
+            editingItemId={editingItemId}
+            onCategoryCreated={handleCategoryCreated}
+            onToggleCleared={handleToggleCleared}
+            onStartEdit={setEditingItemId}
+            onCancelEdit={() => setEditingItemId(null)}
+            onSave={(itemId, formData) => {
+              setLocalItems((current) =>
+                current.map((item) =>
+                  item.id === itemId
+                    ? {
+                        ...item,
+                        name: formData.name,
+                        category: formData.category,
+                        type: formData.type,
+                        budget_amount: formData.budget_amount,
+                        actual_amount: formData.actual_amount,
+                        paid: formData.paid,
+                        transaction_date: formData.transaction_date,
+                        savings_account_id: formData.savings_account_id,
+                        savings_direction: formData.savings_direction,
+                        loan_id: formData.loan_id,
+                        loan_payment_type: formData.loan_payment_type,
+                        principal_override: formData.principal_override,
+                        interest_override: formData.interest_override,
+                        extra_principal_amount: formData.extra_principal_amount,
+                      }
+                    : item,
+                ),
+              );
+              runAction(
+                () => updateBudgetItem(itemId, monthKey, formData),
+                () => setEditingItemId(null),
+              );
+            }}
+            onDelete={(itemId, itemName) => {
+              const confirmed = window.confirm(
+                `Delete "${itemName}"? This cannot be undone.`,
+              );
+              if (!confirmed) {
+                return;
+              }
+              const previousItems = localItems;
+              setLocalItems((current) =>
+                current.filter((item) => item.id !== itemId),
+              );
+              setError(null);
+              startTransition(async () => {
+                const result = await deleteBudgetItem(itemId, monthKey);
+                if (result.error) {
+                  setError(result.error);
+                  setLocalItems(previousItems);
+                  return;
+                }
+                setEditingItemId(null);
+                router.refresh();
+              });
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function CreateBudgetCard({
+  monthKey,
+  isPending,
+  onCreate,
+}: {
+  monthKey: string;
+  isPending: boolean;
+  onCreate: (beginningBalance: number) => void;
+}) {
+  const [beginningBalance, setBeginningBalance] = useState("0");
+
+  return (
+    <section className="rounded-2xl border border-sage-100 bg-white p-8 shadow-sm">
+      <h2 className="text-xl font-semibold text-sage-700">
+        Start {formatMonthLabel(monthKey)}
+      </h2>
+      <p className="mt-2 text-sage-600">
+        Create this month&apos;s ledger with a beginning balance.
+      </p>
+      <form
+        className="mt-6 max-w-md space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onCreate(Number(beginningBalance));
+        }}
+      >
+        <div>
+          <label
+            htmlFor="beginning-balance"
+            className="block text-sm font-medium text-sage-700"
+          >
+            Beginning balance
+          </label>
+          <input
+            id="beginning-balance"
+            type="number"
+            step="0.01"
+            required
+            value={beginningBalance}
+            onChange={(event) => setBeginningBalance(event.target.value)}
+            className={inputClassName}
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={isPending}
+          className="rounded-full bg-rosie-500 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-rosie-600 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isPending ? "Creating..." : "Create ledger"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function CompactBeginningBalanceControl({
+  beginningBalance,
+  isPending,
+  onSave,
+}: {
+  beginningBalance: number;
+  isPending: boolean;
+  onSave: (value: number) => void;
+}) {
+  const [value, setValue] = useState(String(beginningBalance));
+
+  useEffect(() => {
+    setValue(String(beginningBalance));
+  }, [beginningBalance]);
+
+  return (
+    <section className="rounded-xl border border-sage-100 bg-white px-4 py-3 shadow-sm">
+      <form
+        className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave(Number(value));
+        }}
+      >
+        <label
+          htmlFor="beginning-balance-edit"
+          className="text-sm font-medium text-sage-600 sm:shrink-0"
+        >
+          Beginning balance
+        </label>
+        <input
+          id="beginning-balance-edit"
+          type="number"
+          step="0.01"
+          required
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          className={`${inputClassName} sm:max-w-[12rem]`}
+        />
+        <button
+          type="submit"
+          disabled={isPending}
+          className={`${secondaryButtonClassName} sm:shrink-0`}
+        >
+          {isPending ? "Saving..." : "Save balance"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function summaryValueClassName(value: number): string {
+  return value < 0 ? "text-rosie-600" : "text-sage-700";
+}
+
+function BudgetMonthlySummaryGrid({ summary }: { summary: LedgerSummary }) {
+  const cards: { label: string; value: number }[] = [
+    { label: "Budgeted Income", value: summary.budgetedIncome },
+    { label: "Actual Income", value: summary.actualIncome },
+    { label: "Budgeted Expenses", value: summary.budgetedExpenses },
+    { label: "Actual Expenses", value: summary.actualExpenses },
+    { label: "Current Bank Balance", value: summary.currentActualBalance },
+    {
+      label: "Budgeted Running Balance",
+      value: summary.projectedEndingBalance,
+    },
+  ];
+
+  return (
+    <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {cards.map((card) => (
+        <div
+          key={card.label}
+          className="rounded-xl border border-sage-100 bg-white px-4 py-3 shadow-sm"
+        >
+          <p className="text-xs font-medium text-sage-600">{card.label}</p>
+          <p className={`mt-1 text-base font-bold ${summaryValueClassName(card.value)}`}>
+            {formatCurrency(card.value)}
+          </p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function LedgerSection({
+  activeTab,
+  onTabChange,
+  rows,
+  monthKey,
+  categorySummary,
+  items,
+  categories,
+  savingsAccounts,
+  activeLoans,
+  isPending,
+  editingItemId,
+  onCategoryCreated,
+  onToggleCleared,
+  onStartEdit,
+  onCancelEdit,
+  onSave,
+  onDelete,
+}: {
+  activeTab: "ledger" | "category-summary";
+  onTabChange: (tab: "ledger" | "category-summary") => void;
+  rows: LedgerRow[];
+  monthKey: string;
+  categorySummary: CategorySummary;
+  items: BudgetItem[];
+  categories: Category[];
+  savingsAccounts: SavingsAccount[];
+  activeLoans: Loan[];
+  isPending: boolean;
+  editingItemId: string | null;
+  onCategoryCreated: (category: Category) => void;
+  onToggleCleared: (itemId: string, cleared: boolean) => void;
+  onStartEdit: (itemId: string) => void;
+  onCancelEdit: () => void;
+  onSave: (itemId: string, formData: BudgetItemFormData) => void;
+  onDelete: (itemId: string, itemName: string) => void;
+}) {
+  const tabs = [
+    { id: "ledger" as const, label: "Ledger" },
+    { id: "category-summary" as const, label: "Ledger Category Summary" },
+  ];
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onTabChange(tab.id)}
+            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+              activeTab === tab.id
+                ? "bg-rosie-100 text-rosie-600"
+                : "border border-sage-200 bg-white text-sage-600 hover:bg-sage-50"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "ledger" ? (
+        <LedgerTable
+          rows={rows}
+          monthKey={monthKey}
+          categories={categories}
+          savingsAccounts={savingsAccounts}
+          activeLoans={activeLoans}
+          isPending={isPending}
+          editingItemId={editingItemId}
+          onCategoryCreated={onCategoryCreated}
+          onToggleCleared={onToggleCleared}
+          onStartEdit={onStartEdit}
+          onCancelEdit={onCancelEdit}
+          onSave={onSave}
+          onDelete={onDelete}
+        />
+      ) : (
+        <LedgerCategorySummary
+          summary={categorySummary}
+          monthLabel={formatMonthLabel(monthKey)}
+        />
+      )}
+    </section>
+  );
+}
+
+function LedgerTable({
+  rows,
+  monthKey,
+  categories,
+  savingsAccounts,
+  activeLoans,
+  isPending,
+  editingItemId,
+  onCategoryCreated,
+  onToggleCleared,
+  onStartEdit,
+  onCancelEdit,
+  onSave,
+  onDelete,
+}: {
+  rows: LedgerRow[];
+  monthKey: string;
+  categories: Category[];
+  savingsAccounts: SavingsAccount[];
+  activeLoans: Loan[];
+  isPending: boolean;
+  editingItemId: string | null;
+  onCategoryCreated: (category: Category) => void;
+  onToggleCleared: (itemId: string, cleared: boolean) => void;
+  onStartEdit: (itemId: string) => void;
+  onCancelEdit: () => void;
+  onSave: (itemId: string, formData: BudgetItemFormData) => void;
+  onDelete: (itemId: string, itemName: string) => void;
+}) {
+  if (rows.length === 0) {
+    return (
+      <section className="rounded-2xl border border-dashed border-sage-200 bg-white p-8 text-center shadow-sm">
+        <h2 className="text-lg font-semibold text-sage-700">No rows yet</h2>
+        <p className="mt-2 text-sage-600">
+          Add your first transaction for {formatMonthLabel(monthKey)}.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-2xl border border-sage-100 bg-white shadow-sm">
+      <div className="border-b border-sage-100 px-6 py-4">
+        <h2 className="text-lg font-semibold text-sage-700">Ledger</h2>
+      </div>
+      <div className="ledger-scroll max-h-[min(70vh,calc(100vh-13rem))] overflow-auto sm:max-h-[calc(100vh-14rem)]">
+        <table className="min-w-[960px] w-full border-separate border-spacing-0 text-left text-sm">
+          <thead className="text-sage-600">
+            <tr>
+              <th
+                className={`${ledgerHeaderCellClassName} ${ledgerFrozenHeaderDateClassName} text-left`}
+              >
+                Date
+              </th>
+              <th
+                className={`${ledgerHeaderCellClassName} ${ledgerFrozenHeaderDescClassName} text-left`}
+              >
+                Description
+              </th>
+              <th className={`${ledgerHeaderCellClassName} text-right`}>Budget</th>
+              <th className={`${ledgerHeaderCellClassName} text-right`}>Actual</th>
+              <th className={`${ledgerHeaderCellClassName} text-right`}>Difference</th>
+              <th className={`${ledgerHeaderCellClassName} text-center`}>Cleared</th>
+              <th className={`${ledgerHeaderCellClassName} text-right`}>
+                Budgeted Running Balance
+              </th>
+              <th className={`${ledgerHeaderCellClassName} text-right`}>
+                Current Bank Balance
+              </th>
+              <th className={`${ledgerHeaderCellClassName} text-right`}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, rowIndex) => (
+              <LedgerTableRow
+                key={`${row.item.id}-${editingItemId === row.item.id ? "edit" : "view"}`}
+                row={row}
+                rowIndex={rowIndex}
+                categories={categories}
+                savingsAccounts={savingsAccounts}
+                activeLoans={activeLoans}
+                isEditing={editingItemId === row.item.id}
+                isPending={isPending}
+                onCategoryCreated={onCategoryCreated}
+                onToggleCleared={onToggleCleared}
+                onStartEdit={() => onStartEdit(row.item.id)}
+                onCancelEdit={onCancelEdit}
+                onSave={(formData) => onSave(row.item.id, formData)}
+                onDelete={() => onDelete(row.item.id, row.item.name)}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function LedgerTableRow({
+  row,
+  rowIndex,
+  categories,
+  savingsAccounts,
+  activeLoans,
+  isEditing,
+  isPending,
+  onCategoryCreated,
+  onToggleCleared,
+  onStartEdit,
+  onCancelEdit,
+  onSave,
+  onDelete,
+}: {
+  row: LedgerRow;
+  rowIndex: number;
+  categories: Category[];
+  savingsAccounts: SavingsAccount[];
+  activeLoans: Loan[];
+  isEditing: boolean;
+  isPending: boolean;
+  onCategoryCreated: (category: Category) => void;
+  onToggleCleared: (itemId: string, cleared: boolean) => void;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
+  onSave: (formData: BudgetItemFormData) => void;
+  onDelete: () => void;
+}) {
+  const { item, difference, isFavorable, projectedRunningBalance, actualRunningBalance, isHighlighted } = row;
+  const surfaces = getLedgerRowSurfaceClasses(rowIndex, isHighlighted, isEditing);
+
+  const [form, setForm] = useState<ItemFormState>({
+    name: item.name,
+    category: item.category,
+    budgetAmount: String(item.budget_amount),
+    actualAmount:
+      item.actual_amount !== null && item.actual_amount !== undefined
+        ? String(item.actual_amount)
+        : "",
+    type: item.type,
+    cleared: item.paid,
+    transactionDate: normalizeTransactionDate(item.transaction_date),
+    savingsAccountId: item.savings_account_id ?? "",
+    savingsDirection:
+      normalizeSavingsDirection(item.savings_direction) ?? "to_savings",
+    loanId: item.loan_id ?? "",
+    loanPaymentType: (item.loan_payment_type ?? "regular_payment") as LoanPaymentType,
+    principalOverride:
+      item.principal_override !== null && item.principal_override !== undefined
+        ? String(item.principal_override)
+        : "",
+    interestOverride:
+      item.interest_override !== null && item.interest_override !== undefined
+        ? String(item.interest_override)
+        : "",
+    extraPrincipalAmount: String(item.extra_principal_amount ?? 0),
+  });
+
+  if (isEditing) {
+    return (
+      <tr className={surfaces.row}>
+        <td colSpan={9} className="border-b border-sage-100 px-4 py-5">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              onSave({
+                name: form.name,
+                category: form.category,
+                type: form.type,
+                budget_amount: parseBudgetAmountInput(form.budgetAmount),
+                actual_amount: form.actualAmount ? Number(form.actualAmount) : null,
+                paid: form.cleared,
+                transaction_date: form.transactionDate || null,
+                savings_account_id:
+                  form.type === "savings" ? form.savingsAccountId || null : null,
+                savings_direction:
+                  form.type === "savings" ? form.savingsDirection : null,
+                loan_id: form.loanId || null,
+                loan_payment_type: form.loanId ? form.loanPaymentType : null,
+                principal_override:
+                  form.loanId && form.loanPaymentType === "manual_split"
+                    ? Number(form.principalOverride)
+                    : null,
+                interest_override:
+                  form.loanId && form.loanPaymentType === "manual_split"
+                    ? Number(form.interestOverride)
+                    : null,
+                extra_principal_amount: form.loanId
+                  ? Number(form.extraPrincipalAmount || 0)
+                  : 0,
+              });
+            }}
+          >
+            <ItemFormFields
+              idPrefix={`edit-${item.id}`}
+              form={form}
+              categories={categories}
+              savingsAccounts={savingsAccounts}
+              activeLoans={activeLoans}
+              isPending={isPending}
+              onCategoryCreated={onCategoryCreated}
+              onChange={(updates) => setForm((current) => ({ ...current, ...updates }))}
+            />
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={isPending}
+                className="rounded-full bg-rosie-500 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-rosie-600 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isPending ? "Saving..." : "Save"}
+              </button>
+              <button type="button" disabled={isPending} onClick={onCancelEdit} className={secondaryButtonClassName}>
+                Cancel
+              </button>
+              <button type="button" disabled={isPending} onClick={onDelete} className={dangerButtonClassName}>
+                Delete
+              </button>
+            </div>
+          </form>
+        </td>
+      </tr>
+    );
+  }
+
+  return (
+    <tr
+      className={`group text-sage-700 transition-colors hover:bg-sage-50/80 ${surfaces.row}`}
+    >
+      <td
+        className={`border-b border-sage-100 px-3 py-3 whitespace-nowrap md:sticky md:left-0 md:z-20 md:min-w-[var(--ledger-date-col-width)] md:w-[var(--ledger-date-col-width)] ${surfaces.stickyCell} group-hover:bg-sage-50/80`}
+      >
+        {formatTransactionDate(item.transaction_date)}
+      </td>
+      <td
+        className={`border-b border-sage-100 px-3 py-3 font-medium md:sticky md:left-[var(--ledger-date-col-width)] md:z-20 md:min-w-[var(--ledger-desc-col-width)] md:max-w-[var(--ledger-desc-col-width)] md:shadow-[4px_0_8px_-4px_rgba(79,107,69,0.18)] ${surfaces.stickyCell} group-hover:bg-sage-50/80`}
+      >
+        {item.name}
+        {isIncompleteSavingsItem(item) && (
+          <p className="mt-1 text-xs font-normal text-rosie-600">
+            Missing savings account or transfer direction. Edit this row to link
+            it to a savings account so it appears on the Savings page.
+          </p>
+        )}
+      </td>
+      <td className="border-b border-sage-100 px-3 py-3 text-right">
+        {formatCurrency(Number(item.budget_amount))}
+      </td>
+      <td className="border-b border-sage-100 px-3 py-3 text-right text-sage-600">
+        {item.actual_amount !== null && item.actual_amount !== undefined
+          ? formatCurrency(Number(item.actual_amount))
+          : "—"}
+      </td>
+      <td
+        className={`border-b border-sage-100 px-3 py-3 text-right font-medium ${
+          difference === null
+            ? "text-sage-400"
+            : isFavorable
+              ? "text-sage-600"
+              : "text-rosie-600"
+        }`}
+      >
+        {difference === null ? "—" : formatCurrency(difference)}
+      </td>
+      <td className="border-b border-sage-100 px-3 py-3 text-center">
+        <input
+          type="checkbox"
+          checked={item.paid}
+          disabled={isPending}
+          onChange={(event) => onToggleCleared(item.id, event.target.checked)}
+          className="h-4 w-4 rounded border-sage-300 text-rosie-500 focus:ring-rosie-400"
+          aria-label={`Mark ${item.name} as cleared`}
+        />
+      </td>
+      <td
+        className={`border-b border-sage-100 px-3 py-3 text-right font-semibold ${
+          projectedRunningBalance < 0 ? "text-rosie-600" : "text-sage-700"
+        }`}
+      >
+        {formatCurrency(projectedRunningBalance)}
+      </td>
+      <td
+        className={`border-b border-sage-100 px-3 py-3 text-right font-semibold ${
+          actualRunningBalance < 0 ? "text-rosie-600" : "text-sage-700"
+        }`}
+      >
+        {formatCurrency(actualRunningBalance)}
+      </td>
+      <td className="border-b border-sage-100 px-3 py-3">
+        <div className="flex justify-end gap-2">
+          <button type="button" disabled={isPending} onClick={onStartEdit} className={secondaryButtonClassName}>
+            Edit
+          </button>
+          <button type="button" disabled={isPending} onClick={onDelete} className={dangerButtonClassName}>
+            Delete
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+}

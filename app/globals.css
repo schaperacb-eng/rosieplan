@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+:root {
+  --background: #faf7f2;
+  --foreground: #2d3436;
+
+  --cream: #faf7f2;
+  --cream-dark: #f3ede4;
+
+  --rosie-pink-50: #fdf2f6;
+  --rosie-pink-100: #fce7ef;
+  --rosie-pink-200: #f9cfe0;
+  --rosie-pink-400: #e879a8;
+  --rosie-pink-500: #d9568a;
+  --rosie-pink-600: #c43d72;
+
+  --sage-50: #f4f7f2;
+  --sage-100: #e8efe3;
+  --sage-200: #d4e0cc;
+  --sage-400: #9caf88;
+  --sage-500: #87a878;
+  --sage-600: #6b8f5e;
+  --sage-700: #4f6b45;
+
+  --dashboard-nav-height: 4rem;
+  --dashboard-mobile-nav-height: 3.25rem;
+  --ledger-date-col-width: 7.5rem;
+  --ledger-desc-col-width: 14rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-cream: var(--cream);
+  --color-cream-dark: var(--cream-dark);
+  --color-rosie-50: var(--rosie-pink-50);
+  --color-rosie-100: var(--rosie-pink-100);
+  --color-rosie-200: var(--rosie-pink-200);
+  --color-rosie-400: var(--rosie-pink-400);
+  --color-rosie-500: var(--rosie-pink-500);
+  --color-rosie-600: var(--rosie-pink-600);
+  --color-sage-50: var(--sage-50);
+  --color-sage-100: var(--sage-100);
+  --color-sage-200: var(--sage-200);
+  --color-sage-400: var(--sage-400);
+  --color-sage-500: var(--sage-500);
+  --color-sage-600: var(--sage-600);
+  --color-sage-700: var(--sage-700);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+@media print {
+  @page {
+    size: letter;
+    margin: 0.5in;
+  }
+
+  body {
+    background: white !important;
+    color: #2d3436 !important;
+  }
+
+  .print-controls,
+  .print-notes-input {
+    display: none !important;
+  }
+
+  .print-summary-page {
+    max-width: none !important;
+  }
+
+  .print-report {
+    box-shadow: none !important;
+  }
+
+  .print-summary-card,
+  .print-category-row,
+  .print-summary-cards {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-category-table {
+    break-inside: auto;
+  }
+
+  .print-category-table-head {
+    display: table-header-group;
+  }
+
+  .print-category-bar,
+  .print-category-bar-track {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

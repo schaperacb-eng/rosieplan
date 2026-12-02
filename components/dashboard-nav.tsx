@@ -5,9 +5,10 @@ import { usePathname } from "next/navigation";
 
 const navLinks = [
   { href: "/dashboard", label: "Budget" },
-  { href: "/dashboard/savings", label: "Savings" },
-  { href: "/dashboard/accounts", label: "Accounts" },
   { href: "/dashboard/transactions", label: "Transactions", badge: true },
+  { href: "/dashboard/spending-plan", label: "Spending Plan" },
+  { href: "/dashboard/accounts", label: "Accounts" },
+  { href: "/dashboard/savings", label: "Savings" },
   { href: "/dashboard/assets", label: "Assets" },
   { href: "/dashboard/debt", label: "Debt" },
   { href: "/dashboard/categories", label: "Categories" },

@@ -58,7 +58,6 @@ const baseBudgetItem: BudgetItem = {
   extra_principal_amount: 0,
   loan_payment_processed: false,
   created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
 };
 
 describe("loan payment processing", () => {

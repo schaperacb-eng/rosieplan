@@ -4,14 +4,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const navLinks = [
-  { href: "/dashboard", label: "Budget" },
-  { href: "/dashboard/savings", label: "Savings" },
-  { href: "/dashboard/accounts", label: "Accounts" },
-  { href: "/dashboard/transactions", label: "Transactions" },
-  { href: "/dashboard/assets", label: "Assets" },
-  { href: "/dashboard/debt", label: "Debt" },
-  { href: "/dashboard/categories", label: "Categories" },
-  { href: "/dashboard/print", label: "Print" },
+  { href: "/dashboard", label: "Budget", setupTarget: "budget" },
+  { href: "/dashboard/savings", label: "Savings", setupTarget: "savings" },
+  { href: "/dashboard/accounts", label: "Accounts", setupTarget: "accounts" },
+  { href: "/dashboard/transactions", label: "Transactions", setupTarget: "transactions" },
+  { href: "/dashboard/assets", label: "Assets", setupTarget: "assets" },
+  { href: "/dashboard/debt", label: "Debt", setupTarget: "debt" },
+  { href: "/dashboard/categories", label: "Categories", setupTarget: "categories" },
+  { href: "/dashboard/print", label: "Print", setupTarget: "print" },
 ];
 
 export default function DashboardNav() {
@@ -29,6 +29,7 @@ export default function DashboardNav() {
           <Link
             key={link.href}
             href={link.href}
+            data-setup-target={link.setupTarget}
             className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
               isActive
                 ? "bg-rosie-100 text-rosie-600"
@@ -58,6 +59,7 @@ export function DashboardMobileNav() {
           <Link
             key={link.href}
             href={link.href}
+            data-setup-target={link.setupTarget}
             className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition-colors ${
               isActive
                 ? "bg-rosie-100 text-rosie-600"

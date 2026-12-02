@@ -56,6 +56,48 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+.setup-guide-backdrop {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: var(--setup-guide-header-bottom, 4rem);
+  bottom: var(--setup-guide-obstruction, 0px);
+  background: rgba(45, 52, 54, 0.28);
+}
+
+/* Setup guide card: keep the footer on screen and scroll the explanation. */
+.setup-guide-dialog {
+  position: fixed;
+  z-index: 60;
+  left: 1rem;
+  right: 1rem;
+  bottom: calc(var(--setup-guide-obstruction, 0px) + 1.25rem);
+  display: flex;
+  max-height: calc(
+    100dvh - var(--setup-guide-header-bottom, 4rem) - var(--setup-guide-obstruction, 0px) - 2.25rem
+  );
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (min-width: 640px) {
+  .setup-guide-dialog {
+    left: 50%;
+    right: auto;
+    width: min(32rem, calc(100% - 2rem));
+    transform: translateX(-50%);
+    top: calc(var(--setup-guide-header-bottom, 4rem) + 1rem);
+    bottom: auto;
+  }
+}
+
+.setup-guide-target {
+  outline: 2px solid #d9568a;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(217, 86, 138, 0.22);
+}
+
 @media print {
   @page {
     size: letter;
@@ -99,5 +141,10 @@ body {
   .print-category-bar-track {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .setup-guide-backdrop,
+  .setup-guide-dialog {
+    display: none !important;
   }
 }

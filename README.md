@@ -28,6 +28,16 @@ Copy `.env.example` to `.env.local` and set `PLAID_CLIENT_ID`, `PLAID_SECRET`, a
 
 Apply the bank migrations through `supabase/migrations/20261202190000_plaid_account_balances.sql`. If the earlier migrations are already applied, that balances file is the only new one. Sandbox login is username `user_good` and password `pass_good` at First Platypus Bank or Tartan Bank. Then use **Sync now** if the connection was created before transaction import. Full steps are in [docs/plaid-sandbox-setup.md](docs/plaid-sandbox-setup.md).
 
+## Setup guide
+
+New accounts see a short setup guide after the first login. It walks through the monthly budget, connecting a bank, transactions, savings, and debt. People who already had an account are not prompted. Anyone can open it again from **Setup guide** next to Log out.
+
+Run this file in the Supabase SQL Editor before relying on the guide:
+
+`supabase/migrations/20261202210000_user_onboarding.sql`
+
+The file creates `user_onboarding`, turns on row level security, leaves existing accounts unprompted, and adds a trigger so later signups are prompted. Running it again does not reset someone who already started.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

@@ -53,6 +53,7 @@ function coreColumns(row: StoredSyncTransaction, includeLinks: boolean) {
     provider_pending_transaction_id: row.providerPendingTransactionId,
     last_provider_modified_at: row.lastProviderModifiedAt,
     needs_review: row.needsReview,
+    category_id: row.categoryId,
     supersedes_imported_transaction_id: includeLinks ? row.supersedesId : null,
     superseded_by_imported_transaction_id: includeLinks ? row.supersededById : null,
     updated_at: new Date().toISOString(),

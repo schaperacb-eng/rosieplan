@@ -26,6 +26,7 @@ export type StoredSyncTransaction = {
   supersededById: string | null;
   reviewStatus: string;
   ledgerDisposition: string;
+  categoryId: string | null;
   needsReview: boolean;
   lastProviderModifiedAt: string | null;
   isNew: boolean;
@@ -110,6 +111,7 @@ export function applySyncPage(input: ApplySyncPageInput): {
         supersededById: null,
         reviewStatus: "unreviewed",
         ledgerDisposition: "none",
+        categoryId: null,
         needsReview: false,
         lastProviderModifiedAt: transaction.datetime,
         isNew: true,
@@ -140,6 +142,7 @@ export function applySyncPage(input: ApplySyncPageInput): {
       needsReview:
         existing.needsReview ||
         (amountChanged && existing.ledgerDisposition !== "none"),
+      categoryId: existing.categoryId ?? null,
     };
     remember(updated);
     linkPending(updated, transaction.pendingTransactionId, amount);
@@ -169,6 +172,7 @@ export function applySyncPage(input: ApplySyncPageInput): {
     const amountUnchanged = pending.amount === postedAmount;
     if (amountUnchanged && pending.reviewStatus !== "unreviewed" && posted.reviewStatus === "unreviewed") {
       posted.reviewStatus = pending.reviewStatus;
+      posted.categoryId = pending.categoryId ?? null;
     }
     if (pending.ledgerDisposition !== "none") {
       posted.needsReview = true;

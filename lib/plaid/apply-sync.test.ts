@@ -136,6 +136,45 @@ describe("applySyncPage", () => {
     expect(posted.transactions.filter(isVisibleTransaction)).toEqual([postedRow]);
   });
 
+  it("carries a category chosen while pending onto the posted transaction", () => {
+    let sequence = 0;
+    const nextId = () => `carry-${++sequence}`;
+    const pending = applySyncPage({
+      nextId,
+      accounts: [checking],
+      existing: [],
+      added: [txn({ transactionId: "pending-9", pending: true, amount: 9 })],
+      modified: [],
+      removed: [],
+    });
+    const pendingRow = pending.transactions[0];
+    if (!pendingRow) {
+      throw new Error("missing pending row");
+    }
+    pendingRow.reviewStatus = "categorized";
+    pendingRow.categoryId = "cat-food";
+
+    const posted = applySyncPage({
+      nextId,
+      accounts: [checking],
+      existing: [pendingRow],
+      added: [
+        txn({
+          transactionId: "posted-9",
+          pending: false,
+          pendingTransactionId: "pending-9",
+          amount: 9,
+        }),
+      ],
+      modified: [],
+      removed: [],
+    });
+    const postedRow = posted.transactions.find((row) => row.externalTransactionId === "posted-9");
+    expect(postedRow?.reviewStatus).toBe("categorized");
+    expect(postedRow?.categoryId).toBe("cat-food");
+    expect(postedRow?.ledgerDisposition).toBe("none");
+  });
+
   it("flags a reviewed transaction when the amount changes", () => {
     const first = applySyncPage({
       accounts: [checking],

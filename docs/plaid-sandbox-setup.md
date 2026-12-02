@@ -1,18 +1,20 @@
 # Plaid Sandbox setup
 
-RosiePlan can link a bank, import its transactions, and show balances. Access tokens stay on the server. They are written and read with the Vault helpers `public.store_plaid_access_token` and `public.get_plaid_access_token`. Webhooks and the budget review inbox are later phases. Sandbox is the default.
+RosiePlan can link a bank, import its transactions, and assign them to budget categories. Access tokens stay on the server. They are written and read with the Vault helpers `public.store_plaid_access_token` and `public.get_plaid_access_token`. Webhooks are a later phase. Sandbox is the default.
 
-## Apply this SQL before trying sync
+## Apply this SQL before the review inbox
 
-If you already applied the earlier bank migrations, paste this file into the Supabase SQL editor and run it:
+If balances and sync already work, paste this one new file into the Supabase SQL editor and run it:
+
+`supabase/migrations/20261202210000_merchant_category_rules.sql`
+
+It adds `merchant_category_rules` plus `merchant_rule_id` and `auto_assigned` on `imported_transactions`. It does not touch access tokens. The file ends with `notify pgrst, 'reload schema'`.
+
+If you have not applied the balance migration yet, run that first:
 
 `supabase/migrations/20261202190000_plaid_account_balances.sql`
 
-It adds `current_balance`, `available_balance`, and `balance_limit` on `financial_accounts`, and lets you see a sanitized sync error on the Accounts page. It does not expose access tokens or the sync cursor.
-
-Then reload the API schema if the editor does not do that for you (the file ends with `notify pgrst, 'reload schema'`).
-
-For a brand-new database, apply every file in `supabase/migrations` in filename order, including that one.
+For a brand-new database, apply every file in `supabase/migrations` in filename order, including both of those.
 
 ## 1. Plaid keys
 
@@ -41,7 +43,7 @@ Optional:
 
 ## 3. Database
 
-Apply the bank migrations through `supabase/migrations/20261202190000_plaid_account_balances.sql`, including:
+Apply the bank migrations through `supabase/migrations/20261202210000_merchant_category_rules.sql`, including:
 
 - `20260804100000_bank_financial_accounts.sql`
 - `20260804101000_bank_plaid_items.sql`
@@ -49,6 +51,7 @@ Apply the bank migrations through `supabase/migrations/20261202190000_plaid_acco
 - `20260805100000_bank_vault_plaid_token_functions.sql` (needs the `supabase_vault` extension)
 - `20261202120000_plaid_vault_public_rpc.sql`
 - `20261202190000_plaid_account_balances.sql`
+- `20261202210000_merchant_category_rules.sql`
 
 The last migration adds `public.store_plaid_access_token`, `public.get_plaid_access_token`, and `public.delete_plaid_access_token`. Those wrappers exist because PostgREST does not expose the `internal` schema. Execute is granted only to `service_role`. It also replaces authenticated table grants on `plaid_items` with column grants that omit `access_token_vault_id`, so a signed-in user cannot read or write the vault id. A column-level `REVOKE` does not override a table-level `GRANT`.
 

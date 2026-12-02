@@ -114,12 +114,20 @@ export default async function TransactionsPage({ searchParams }: TransactionsPag
             Imported from Plaid. Nothing here changes your budget until a later review step.
           </p>
         </div>
-        <Link
-          href="/dashboard/accounts"
-          className="w-fit rounded-full border border-sage-200 bg-white px-4 py-2 text-sm font-medium text-sage-700 transition-colors hover:bg-sage-50"
-        >
-          Accounts
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/dashboard/transactions/review"
+            className="w-fit rounded-full bg-rosie-500 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-rosie-600"
+          >
+            To review
+          </Link>
+          <Link
+            href="/dashboard/accounts"
+            className="w-fit rounded-full border border-sage-200 bg-white px-4 py-2 text-sm font-medium text-sage-700 transition-colors hover:bg-sage-50"
+          >
+            Accounts
+          </Link>
+        </div>
       </div>
 
       <div className="rounded-2xl border border-sage-100 bg-white p-4 shadow-sm sm:p-5">

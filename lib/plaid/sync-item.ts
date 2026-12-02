@@ -3,7 +3,7 @@ import "server-only";
 import type { SyncAccount, StoredSyncTransaction } from "@/lib/plaid/apply-sync";
 import { describePlaidFailure, PlaidConnectError } from "@/lib/plaid/errors";
 import type { PlaidGateway } from "@/lib/plaid/types";
-import { applySavedRulesAndCommit } from "@/lib/plaid/commit-review";
+import { applySavedRulesAndCommit, settlePendingBudgetItems } from "@/lib/plaid/commit-review";
 import { runTransactionSync } from "@/lib/plaid/sync-loop";
 import {
   balancesForAccounts,
@@ -244,6 +244,7 @@ export async function syncPlaidItem(input: {
       };
     }
 
+    await settlePendingBudgetItems(input.supabase as unknown as SupabaseClient, input.userId);
     await applySavedRulesAndCommit(
       input.supabase as unknown as SupabaseClient,
       input.userId,

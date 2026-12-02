@@ -151,9 +151,15 @@ export default function ReviewInbox({
                     <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0">
                         <p className="break-words font-medium text-sage-700">{label}</p>
-                        <p className="mt-1 text-sm text-sage-600">
-                          {formatTransactionDate(item.date)} · {item.accountName}
-                          {item.pending ? " · Pending" : ""}
+                        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-sage-600">
+                          <span>
+                            {formatTransactionDate(item.date)} · {item.accountName}
+                          </span>
+                          {item.pending ? (
+                            <span className="rounded-full bg-cream px-2 py-0.5 text-[11px] font-semibold text-sage-600 ring-1 ring-sage-200">
+                              Pending
+                            </span>
+                          ) : null}
                         </p>
                       </div>
                       <p className={`shrink-0 text-base ${amountToneClass(shown)}`}>
@@ -227,7 +233,7 @@ export default function ReviewInbox({
                           })
                         }
                       >
-                        {item.pending ? "Remember category" : "Assign"}
+                        Assign
                       </button>
                       <button
                         type="button"
@@ -307,8 +313,8 @@ export default function ReviewInbox({
                     ) : null}
                     {item.pending ? (
                       <p className="mt-2 text-sm text-sage-600">
-                        Pending assignments are remembered and applied when the bank posts the transaction. They
-                        do not change the budget yet.
+                        This pending charge counts in the budget now. The amount updates when the bank posts it,
+                        and the row is removed if the bank drops it.
                       </p>
                     ) : null}
                   </div>

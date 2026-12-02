@@ -6,7 +6,11 @@ import {
   findMerchantRule,
   isInboxTransaction,
   normalizeMerchantKey,
+  planPendingBudgetFollowUp,
   shouldWriteBudgetItem,
+  type BankImportSnapshot,
+  type LinkedBudgetItem,
+  type PostedSuccessor,
 } from "@/lib/plaid/review";
 
 describe("bank review amounts", () => {
@@ -23,10 +27,125 @@ describe("bank review amounts", () => {
     expect(budgetItemTypeFor(12, "both")).toBe("expense");
   });
 
-  it("does not create a budget row while the bank still says pending", () => {
-    expect(shouldWriteBudgetItem("pending")).toBe(false);
+  it("creates a budget row for pending and posted charges, not removed ones", () => {
+    expect(shouldWriteBudgetItem("pending")).toBe(true);
     expect(shouldWriteBudgetItem("posted")).toBe(true);
     expect(shouldWriteBudgetItem("removed")).toBe(false);
+  });
+});
+
+describe("planPendingBudgetFollowUp", () => {
+  const pendingImport: BankImportSnapshot = {
+    id: "pending-row",
+    providerLifecycle: "removed",
+    removalReason: "superseded_by_posted",
+    amount: 10,
+    transactionDate: "2026-03-02",
+    categoryId: "cat-food",
+  };
+  const item: LinkedBudgetItem = {
+    id: "budget-1",
+    importedTransactionId: "pending-row",
+    type: "expense",
+    actualAmount: 10,
+    transactionDate: "2026-03-02",
+    month: "2026-03-01",
+  };
+
+  it("moves the same budget row onto the posted transaction and updates a changed amount", () => {
+    const successor: PostedSuccessor = {
+      id: "posted-row",
+      supersedesId: "pending-row",
+      amount: 12.5,
+      transactionDate: "2026-03-03",
+      categoryId: "cat-food",
+    };
+    const plan = planPendingBudgetFollowUp(
+      [item],
+      new Map([[pendingImport.id, pendingImport]]),
+      new Map([[pendingImport.id, successor]]),
+    );
+    expect(plan.drops).toEqual([]);
+    expect(plan.moves).toEqual([
+      {
+        budgetItemId: "budget-1",
+        fromImportId: "pending-row",
+        toImportId: "posted-row",
+        actualAmount: 12.5,
+        transactionDate: "2026-03-03",
+        month: "2026-03-01",
+        categoryId: "cat-food",
+      },
+    ]);
+    expect(plan.markCommitted).toEqual([{ importId: "posted-row", categoryId: "cat-food" }]);
+  });
+
+  it("does not create a second budget row when the posted transaction already has one", () => {
+    const successor: PostedSuccessor = {
+      id: "posted-row",
+      supersedesId: "pending-row",
+      amount: 12.5,
+      transactionDate: "2026-03-03",
+      categoryId: "cat-food",
+    };
+    const postedItem: LinkedBudgetItem = {
+      ...item,
+      id: "budget-2",
+      importedTransactionId: "posted-row",
+      actualAmount: 12.5,
+      transactionDate: "2026-03-03",
+    };
+    const plan = planPendingBudgetFollowUp(
+      [item, postedItem],
+      new Map([
+        [pendingImport.id, pendingImport],
+        [
+          "posted-row",
+          {
+            id: "posted-row",
+            providerLifecycle: "posted",
+            removalReason: null,
+            amount: 12.5,
+            transactionDate: "2026-03-03",
+            categoryId: "cat-food",
+          },
+        ],
+      ]),
+      new Map([[pendingImport.id, successor]]),
+    );
+    expect(plan.moves).toEqual([]);
+    expect(plan.drops).toEqual(["budget-1"]);
+  });
+
+  it("removes the budget row when a pending charge never posts", () => {
+    const removed: BankImportSnapshot = {
+      ...pendingImport,
+      providerLifecycle: "removed",
+      removalReason: "provider_removed",
+    };
+    const plan = planPendingBudgetFollowUp([item], new Map([[removed.id, removed]]), new Map());
+    expect(plan.drops).toEqual(["budget-1"]);
+    expect(plan.moves).toEqual([]);
+  });
+
+  it("updates the actual while the charge is still pending", () => {
+    const stillPending: BankImportSnapshot = {
+      ...pendingImport,
+      providerLifecycle: "pending",
+      removalReason: null,
+      amount: 15,
+    };
+    const plan = planPendingBudgetFollowUp([item], new Map([[stillPending.id, stillPending]]), new Map());
+    expect(plan.moves).toEqual([]);
+    expect(plan.drops).toEqual([]);
+    expect(plan.refreshes).toEqual([
+      {
+        budgetItemId: "budget-1",
+        actualAmount: 15,
+        transactionDate: "2026-03-02",
+        month: "2026-03-01",
+      },
+    ]);
   });
 });
 

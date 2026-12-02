@@ -166,8 +166,9 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
         <p className="text-sm font-medium text-rosie-500">Bank activity</p>
         <h1 className="mt-1 text-3xl font-bold text-sage-700">To review</h1>
         <p className="mt-2 max-w-xl text-sage-600">
-          Give each bank transaction a category. Posted ones count as actual spending with a zero budget, so
-          they do not add a second plan. Pending ones wait until the bank posts them.
+          Give each bank transaction a category. It counts as actual spending right away, including while it
+          is still pending, and it does not add a second plan. If the bank changes the amount or drops the
+          charge, the budget row follows.
         </p>
       </div>
       <div className="flex gap-2">

@@ -173,6 +173,49 @@ describe("applySyncPage", () => {
     expect(postedRow?.reviewStatus).toBe("categorized");
     expect(postedRow?.categoryId).toBe("cat-food");
     expect(postedRow?.ledgerDisposition).toBe("none");
+    expect(postedRow?.needsReview).toBe(false);
+  });
+
+  it("keeps the pending category when the posted amount is different", () => {
+    let sequence = 0;
+    const nextId = () => `amount-${++sequence}`;
+    const pending = applySyncPage({
+      nextId,
+      accounts: [checking],
+      existing: [],
+      added: [txn({ transactionId: "pending-amt", pending: true, amount: 9 })],
+      modified: [],
+      removed: [],
+    });
+    const pendingRow = pending.transactions[0];
+    if (!pendingRow) {
+      throw new Error("missing pending row");
+    }
+    pendingRow.reviewStatus = "committed";
+    pendingRow.categoryId = "cat-food";
+    pendingRow.ledgerDisposition = "none";
+
+    const posted = applySyncPage({
+      nextId,
+      accounts: [checking],
+      existing: [pendingRow],
+      added: [
+        txn({
+          transactionId: "posted-amt",
+          pending: false,
+          pendingTransactionId: "pending-amt",
+          amount: 11,
+        }),
+      ],
+      modified: [],
+      removed: [],
+    });
+    const postedRow = posted.transactions.find((row) => row.externalTransactionId === "posted-amt");
+    expect(postedRow?.amount).toBe(11);
+    expect(postedRow?.reviewStatus).toBe("committed");
+    expect(postedRow?.categoryId).toBe("cat-food");
+    expect(postedRow?.needsReview).toBe(false);
+    expect(postedRow?.supersedesId).toBe(pendingRow.id);
   });
 
   it("flags a reviewed transaction when the amount changes", () => {

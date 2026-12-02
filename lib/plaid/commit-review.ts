@@ -11,8 +11,12 @@ import {
   merchantLabel,
   monthKeyFromTransactionDate,
   normalizeMerchantKey,
+  planPendingBudgetFollowUp,
   shouldWriteBudgetItem,
   type AssignmentKind,
+  type BankImportSnapshot,
+  type LinkedBudgetItem,
+  type PostedSuccessor,
   type CategoryChoice,
   type MerchantRule,
   type PlannedBudgetLine,
@@ -216,17 +220,19 @@ export async function assignCategories(
     }
     const ruleKind = budgetItemTypeFor(row.amount, category.categoryType);
     const ruleId = saveForMerchant ? await saveRule(supabase, userId, row, ruleKind, category) : null;
-    const posted = shouldWriteBudgetItem(row.provider_lifecycle);
-    if (posted) {
+    const countsNow = shouldWriteBudgetItem(row.provider_lifecycle);
+    if (countsNow) {
       await writeBankItem(supabase, userId, row, category);
     } else {
       await deleteBankItems(supabase, userId, row.id);
     }
+    const posted = row.provider_lifecycle === "posted";
     const { error } = await supabase
       .from("imported_transactions")
       .update({
         category_id: category.id,
-        review_status: posted ? "committed" : "categorized",
+        review_status: countsNow ? "committed" : "categorized",
+        // The posted-only ledger check still rejects committed_single while pending.
         ledger_disposition: posted ? "committed_single" : "none",
         reviewed_at: new Date().toISOString(),
         reviewed_by_user_id: userId,
@@ -295,7 +301,7 @@ export async function matchBudgetLine(
   if (!row) {
     throw new Error("That transaction was not found.");
   }
-  if (!shouldWriteBudgetItem(row.provider_lifecycle)) {
+  if (row.provider_lifecycle !== "posted") {
     throw new Error("Wait until this transaction posts before matching it to a planned line.");
   }
   const blocked = matchLineBlockReason(line);
@@ -505,6 +511,216 @@ async function commitCategorizedPosted(supabase: Client, userId: string) {
       .eq("user_id", userId);
     if (updateError) {
       throw new Error(updateError.message);
+    }
+  }
+}
+
+function asLifecycle(value: unknown): BankImportSnapshot["providerLifecycle"] {
+  return value === "pending" || value === "posted" || value === "removed" ? value : "posted";
+}
+
+function asBudgetType(value: unknown): "income" | "expense" {
+  return value === "income" ? "income" : "expense";
+}
+
+/**
+ * Move budget rows from a pending import onto the posted replacement, refresh
+ * amounts, and delete rows whose pending charge never posted.
+ */
+export async function settlePendingBudgetItems(supabase: Client, userId: string): Promise<void> {
+  const itemsResult = await supabase
+    .from("budget_items")
+    .select("id, imported_transaction_id, type, actual_amount, transaction_date, budget_id")
+    .eq("user_id", userId)
+    .eq("source", "bank_import")
+    .not("imported_transaction_id", "is", null);
+  if (itemsResult.error) {
+    if (/source|schema cache|does not exist/i.test(itemsResult.error.message)) {
+      return;
+    }
+    throw new Error(itemsResult.error.message);
+  }
+  const rawItems = itemsResult.data ?? [];
+  if (rawItems.length === 0) {
+    return;
+  }
+
+  const budgetIds = [
+    ...new Set(
+      rawItems.flatMap((row) => (typeof row.budget_id === "string" ? [row.budget_id] : [])),
+    ),
+  ];
+  const budgetsResult = await supabase.from("budgets").select("id, month").eq("user_id", userId).in("id", budgetIds);
+  if (budgetsResult.error) {
+    throw new Error(budgetsResult.error.message);
+  }
+  const monthByBudget = new Map(
+    (budgetsResult.data ?? []).flatMap((row) => {
+      const record = row as { id?: string; month?: string };
+      return record.id && record.month ? [[record.id, record.month] as const] : [];
+    }),
+  );
+
+  const importIds = rawItems.flatMap((row) =>
+    typeof row.imported_transaction_id === "string" ? [row.imported_transaction_id] : [],
+  );
+  const importsResult = await supabase
+    .from("imported_transactions")
+    .select("id, provider_lifecycle, removal_reason, amount, transaction_date, category_id")
+    .eq("user_id", userId)
+    .in("id", importIds);
+  if (importsResult.error) {
+    throw new Error(importsResult.error.message);
+  }
+  const successorsResult = await supabase
+    .from("imported_transactions")
+    .select("id, supersedes_imported_transaction_id, amount, transaction_date, category_id, provider_lifecycle")
+    .eq("user_id", userId)
+    .eq("provider_lifecycle", "posted")
+    .in("supersedes_imported_transaction_id", importIds);
+  if (successorsResult.error) {
+    throw new Error(successorsResult.error.message);
+  }
+
+  const importsById = new Map<string, BankImportSnapshot>();
+  for (const row of importsResult.data ?? []) {
+    const record = row as Record<string, unknown>;
+    if (typeof record.id !== "string" || typeof record.transaction_date !== "string") {
+      continue;
+    }
+    const amount = Number(record.amount);
+    if (!Number.isFinite(amount)) {
+      continue;
+    }
+    importsById.set(record.id, {
+      id: record.id,
+      providerLifecycle: asLifecycle(record.provider_lifecycle),
+      removalReason: typeof record.removal_reason === "string" ? record.removal_reason : null,
+      amount,
+      transactionDate: record.transaction_date,
+      categoryId: typeof record.category_id === "string" ? record.category_id : null,
+    });
+  }
+
+  const successorsByPendingId = new Map<string, PostedSuccessor>();
+  for (const row of successorsResult.data ?? []) {
+    const record = row as Record<string, unknown>;
+    if (
+      typeof record.id !== "string" ||
+      typeof record.supersedes_imported_transaction_id !== "string" ||
+      typeof record.transaction_date !== "string"
+    ) {
+      continue;
+    }
+    const amount = Number(record.amount);
+    if (!Number.isFinite(amount)) {
+      continue;
+    }
+    successorsByPendingId.set(record.supersedes_imported_transaction_id, {
+      id: record.id,
+      supersedesId: record.supersedes_imported_transaction_id,
+      amount,
+      transactionDate: record.transaction_date,
+      categoryId: typeof record.category_id === "string" ? record.category_id : null,
+    });
+  }
+
+  const linked: LinkedBudgetItem[] = rawItems.flatMap((row) => {
+    const record = row as Record<string, unknown>;
+    if (typeof record.id !== "string" || typeof record.imported_transaction_id !== "string") {
+      return [];
+    }
+    const actual = Number(record.actual_amount);
+    const month = typeof record.budget_id === "string" ? monthByBudget.get(record.budget_id) : undefined;
+    if (!month || !Number.isFinite(actual)) {
+      return [];
+    }
+    return [
+      {
+        id: record.id,
+        importedTransactionId: record.imported_transaction_id,
+        type: asBudgetType(record.type),
+        actualAmount: actual,
+        transactionDate: typeof record.transaction_date === "string" ? record.transaction_date : null,
+        month,
+      },
+    ];
+  });
+
+  const plan = planPendingBudgetFollowUp(linked, importsById, successorsByPendingId);
+
+  for (const move of plan.moves) {
+    const budgetId = await ensureBudget(supabase, userId, move.month);
+    const { error } = await supabase
+      .from("budget_items")
+      .update({
+        imported_transaction_id: move.toImportId,
+        actual_amount: move.actualAmount,
+        transaction_date: move.transactionDate,
+        budget_id: budgetId,
+        paid: true,
+      })
+      .eq("id", move.budgetItemId)
+      .eq("user_id", userId);
+    if (error) {
+      throw new Error(error.message);
+    }
+    const linkUpdate = await supabase
+      .from("imported_transaction_ledger_links")
+      .update({ imported_transaction_id: move.toImportId })
+      .eq("user_id", userId)
+      .eq("budget_item_id", move.budgetItemId)
+      .eq("imported_transaction_id", move.fromImportId);
+    if (linkUpdate.error) {
+      throw new Error(linkUpdate.error.message);
+    }
+  }
+
+  for (const refresh of plan.refreshes) {
+    const budgetId = await ensureBudget(supabase, userId, refresh.month);
+    const { error } = await supabase
+      .from("budget_items")
+      .update({
+        actual_amount: refresh.actualAmount,
+        transaction_date: refresh.transactionDate,
+        budget_id: budgetId,
+      })
+      .eq("id", refresh.budgetItemId)
+      .eq("user_id", userId);
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  for (const budgetItemId of plan.drops) {
+    const { error } = await supabase
+      .from("budget_items")
+      .delete()
+      .eq("id", budgetItemId)
+      .eq("user_id", userId)
+      .eq("source", "bank_import");
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  for (const committed of plan.markCommitted) {
+    const update: Record<string, string> = {
+      review_status: "committed",
+      ledger_disposition: "committed_single",
+      updated_at: new Date().toISOString(),
+    };
+    if (committed.categoryId) {
+      update.category_id = committed.categoryId;
+    }
+    const { error } = await supabase
+      .from("imported_transactions")
+      .update(update)
+      .eq("id", committed.importId)
+      .eq("user_id", userId)
+      .eq("provider_lifecycle", "posted");
+    if (error) {
+      throw new Error(error.message);
     }
   }
 }

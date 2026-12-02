@@ -11,6 +11,36 @@ type DashboardPageProps = {
   searchParams: Promise<{ month?: string }>;
 };
 
+async function loadPendingBudgetItemIds(
+  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  userId: string,
+  items: Array<BudgetItem & { imported_transaction_id?: string | null }>,
+): Promise<string[]> {
+  const importIds = items.flatMap((item) =>
+    typeof item.imported_transaction_id === "string" ? [item.imported_transaction_id] : [],
+  );
+  if (importIds.length === 0) {
+    return [];
+  }
+  const { data, error } = await supabase
+    .from("imported_transactions")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("provider_lifecycle", "pending")
+    .in("id", importIds);
+  if (error || !data) {
+    return [];
+  }
+  const pendingImports = new Set(
+    data.flatMap((row) => (typeof row.id === "string" ? [row.id] : [])),
+  );
+  return items.flatMap((item) =>
+    typeof item.imported_transaction_id === "string" && pendingImports.has(item.imported_transaction_id)
+      ? [item.id]
+      : [],
+  );
+}
+
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
   const { supabase, user } = await requireUser();
   const params = await searchParams;
@@ -75,6 +105,12 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     items = (itemsData ?? []) as BudgetItem[];
   }
 
+  const pendingItemIds = await loadPendingBudgetItemIds(
+    supabase,
+    user.id,
+    items as Array<BudgetItem & { imported_transaction_id?: string | null }>,
+  );
+
   const email = user.email ?? "your account";
 
   if (budgetError) {
@@ -99,6 +135,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       savingsAccounts={(savingsAccountsData ?? []) as SavingsAccount[]}
       activeLoans={activeLoans}
       userEmail={email}
+      pendingItemIds={pendingItemIds}
     />
   );
 }

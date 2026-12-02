@@ -100,6 +100,7 @@ type BudgetDashboardProps = {
   savingsAccounts: SavingsAccount[];
   activeLoans: Loan[];
   userEmail: string;
+  pendingItemIds?: string[];
 };
 
 export default function BudgetDashboard({
@@ -110,6 +111,7 @@ export default function BudgetDashboard({
   savingsAccounts,
   activeLoans,
   userEmail,
+  pendingItemIds = [],
 }: BudgetDashboardProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -132,6 +134,7 @@ export default function BudgetDashboard({
   const [previousCategories, setPreviousCategories] = useState(categories);
   const [previousServerBeginningBalance, setPreviousServerBeginningBalance] =
     useState(serverBeginningBalance);
+  const pendingBudgetItemIds = useMemo(() => new Set(pendingItemIds), [pendingItemIds]);
 
   if (items !== previousItems) {
     setPreviousItems(items);
@@ -342,6 +345,7 @@ export default function BudgetDashboard({
             savingsAccounts={savingsAccounts}
             activeLoans={activeLoans}
             isPending={isPending}
+            pendingItemIds={pendingBudgetItemIds}
             editingItemId={editingItemId}
             onCategoryCreated={handleCategoryCreated}
             onToggleCleared={handleToggleCleared}
@@ -554,6 +558,7 @@ function LedgerSection({
   savingsAccounts,
   activeLoans,
   isPending,
+  pendingItemIds,
   editingItemId,
   onCategoryCreated,
   onToggleCleared,
@@ -571,6 +576,7 @@ function LedgerSection({
   savingsAccounts: SavingsAccount[];
   activeLoans: Loan[];
   isPending: boolean;
+  pendingItemIds: ReadonlySet<string>;
   editingItemId: string | null;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
@@ -611,6 +617,7 @@ function LedgerSection({
           savingsAccounts={savingsAccounts}
           activeLoans={activeLoans}
           isPending={isPending}
+          pendingItemIds={pendingItemIds}
           editingItemId={editingItemId}
           onCategoryCreated={onCategoryCreated}
           onToggleCleared={onToggleCleared}
@@ -636,6 +643,7 @@ function LedgerTable({
   savingsAccounts,
   activeLoans,
   isPending,
+  pendingItemIds,
   editingItemId,
   onCategoryCreated,
   onToggleCleared,
@@ -650,6 +658,7 @@ function LedgerTable({
   savingsAccounts: SavingsAccount[];
   activeLoans: Loan[];
   isPending: boolean;
+  pendingItemIds: ReadonlySet<string>;
   editingItemId: string | null;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
@@ -712,6 +721,7 @@ function LedgerTable({
                 activeLoans={activeLoans}
                 isEditing={editingItemId === row.item.id}
                 isPending={isPending}
+                bankPending={pendingItemIds.has(row.item.id)}
                 onCategoryCreated={onCategoryCreated}
                 onToggleCleared={onToggleCleared}
                 onStartEdit={() => onStartEdit(row.item.id)}
@@ -735,6 +745,7 @@ function LedgerTableRow({
   activeLoans,
   isEditing,
   isPending,
+  bankPending,
   onCategoryCreated,
   onToggleCleared,
   onStartEdit,
@@ -749,6 +760,7 @@ function LedgerTableRow({
   activeLoans: Loan[];
   isEditing: boolean;
   isPending: boolean;
+  bankPending: boolean;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
   onStartEdit: () => void;
@@ -865,6 +877,11 @@ function LedgerTableRow({
         className={`border-b border-sage-100 px-3 py-3 font-medium md:sticky md:left-[var(--ledger-date-col-width)] md:z-20 md:min-w-[var(--ledger-desc-col-width)] md:max-w-[var(--ledger-desc-col-width)] md:shadow-[4px_0_8px_-4px_rgba(79,107,69,0.18)] ${surfaces.stickyCell} group-hover:bg-sage-50/80`}
       >
         {item.name}
+        {bankPending ? (
+          <span className="ml-2 inline-flex rounded-full bg-cream px-2 py-0.5 align-middle text-[11px] font-semibold text-sage-600 ring-1 ring-sage-200">
+            Pending
+          </span>
+        ) : null}
         {isIncompleteSavingsItem(item) && (
           <p className="mt-1 text-xs font-normal text-rosie-600">
             Missing savings account or transfer direction. Edit this row to link

@@ -71,8 +71,141 @@ export function bankImportBudgetAmounts(
   };
 }
 
+/** Pending and posted rows both create a budget actual. Removed rows do not. */
 export function shouldWriteBudgetItem(providerLifecycle: string): boolean {
-  return providerLifecycle === "posted";
+  return providerLifecycle === "posted" || providerLifecycle === "pending";
+}
+
+export type BankImportSnapshot = {
+  id: string;
+  providerLifecycle: "pending" | "posted" | "removed";
+  removalReason: string | null;
+  amount: number;
+  transactionDate: string;
+  categoryId: string | null;
+};
+
+export type PostedSuccessor = {
+  id: string;
+  supersedesId: string;
+  amount: number;
+  transactionDate: string;
+  categoryId: string | null;
+};
+
+export type LinkedBudgetItem = {
+  id: string;
+  importedTransactionId: string;
+  type: "income" | "expense";
+  actualAmount: number;
+  transactionDate: string | null;
+  month: string;
+};
+
+export type BudgetFollowUpMove = {
+  budgetItemId: string;
+  fromImportId: string;
+  toImportId: string;
+  actualAmount: number;
+  transactionDate: string;
+  month: string;
+  categoryId: string | null;
+};
+
+export type BudgetFollowUpRefresh = {
+  budgetItemId: string;
+  actualAmount: number;
+  transactionDate: string;
+  month: string;
+};
+
+export type PendingBudgetFollowUp = {
+  moves: BudgetFollowUpMove[];
+  drops: string[];
+  refreshes: BudgetFollowUpRefresh[];
+  markCommitted: Array<{ importId: string; categoryId: string | null }>;
+};
+
+function sameMoney(left: number, right: number): boolean {
+  return Math.abs(left - right) < 0.001;
+}
+
+/**
+ * Pending budget rows follow the bank. A posted replacement keeps the same
+ * budget row and amount. A pending charge that disappears is dropped.
+ */
+export function planPendingBudgetFollowUp(
+  items: LinkedBudgetItem[],
+  importsById: Map<string, BankImportSnapshot>,
+  successorsByPendingId: Map<string, PostedSuccessor>,
+): PendingBudgetFollowUp {
+  const plan: PendingBudgetFollowUp = {
+    moves: [],
+    drops: [],
+    refreshes: [],
+    markCommitted: [],
+  };
+  const destinationIds = new Set(
+    items.map((item) => item.importedTransactionId),
+  );
+
+  for (const item of items) {
+    const source = importsById.get(item.importedTransactionId);
+    if (!source) {
+      continue;
+    }
+    const successor = successorsByPendingId.get(source.id);
+    if (successor && successor.id !== source.id) {
+      if (destinationIds.has(successor.id)) {
+        plan.drops.push(item.id);
+        continue;
+      }
+      const amounts = bankImportBudgetAmounts(successor.amount, item.type);
+      plan.moves.push({
+        budgetItemId: item.id,
+        fromImportId: source.id,
+        toImportId: successor.id,
+        actualAmount: amounts.actualAmount,
+        transactionDate: successor.transactionDate,
+        month: monthKeyFromTransactionDate(successor.transactionDate),
+        categoryId: successor.categoryId ?? source.categoryId,
+      });
+      plan.markCommitted.push({
+        importId: successor.id,
+        categoryId: successor.categoryId ?? source.categoryId,
+      });
+      continue;
+    }
+    if (source.providerLifecycle === "removed" && source.removalReason !== "superseded_by_posted") {
+      plan.drops.push(item.id);
+      continue;
+    }
+    if (source.providerLifecycle === "removed") {
+      continue;
+    }
+    const amounts = bankImportBudgetAmounts(source.amount, item.type);
+    const month = monthKeyFromTransactionDate(source.transactionDate);
+    if (
+      !sameMoney(amounts.actualAmount, item.actualAmount) ||
+      source.transactionDate !== item.transactionDate ||
+      month !== item.month
+    ) {
+      plan.refreshes.push({
+        budgetItemId: item.id,
+        actualAmount: amounts.actualAmount,
+        transactionDate: source.transactionDate,
+        month,
+      });
+    }
+    if (source.providerLifecycle === "posted") {
+      plan.markCommitted.push({
+        importId: source.id,
+        categoryId: source.categoryId,
+      });
+    }
+  }
+
+  return plan;
 }
 
 export type MatchActualDecision =

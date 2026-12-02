@@ -40,8 +40,8 @@ describe("TransactionList", () => {
     expect(screen.getByText("Mar 1, 2026 · Plaid Checking")).toBeVisible();
     expect(screen.getByText("Food And Drink Coffee")).toBeVisible();
     expect(screen.getByText("Pending")).toBeVisible();
-    expect(screen.getByText("$4.22")).toHaveClass("text-sage-700");
+    expect(screen.getByText("-$4.22")).toHaveClass("text-rosie-600");
     expect(screen.getByText("Payroll")).toBeVisible();
-    expect(screen.getByText("-$2,500.00")).toHaveClass("text-rosie-600");
+    expect(screen.getByText("$2,500.00")).toHaveClass("text-sage-700");
   });
 });

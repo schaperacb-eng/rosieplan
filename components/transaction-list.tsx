@@ -1,4 +1,10 @@
-import { amountToneClass, formatMoney, formatPlaidCategory, formatTransactionDate } from "@/lib/plaid/display";
+import {
+  amountToneClass,
+  displayTransactionAmount,
+  formatMoney,
+  formatPlaidCategory,
+  formatTransactionDate,
+} from "@/lib/plaid/display";
 
 export type TransactionListItem = {
   id: string;
@@ -18,8 +24,8 @@ export default function TransactionList({ transactions }: { transactions: Transa
       <section className="rounded-2xl border border-dashed border-sage-200 bg-white p-8 text-center shadow-sm">
         <h2 className="text-lg font-semibold text-sage-700">No transactions yet</h2>
         <p className="mt-2 text-sage-600">
-          Use Sync now on Accounts after linking a bank. Money out is positive and money in is
-          negative, matching Plaid.
+          Use Sync now on Accounts after linking a bank. Spending shows as negative. Money in
+          shows as positive.
         </p>
       </section>
     );
@@ -31,6 +37,7 @@ export default function TransactionList({ transactions }: { transactions: Transa
         {transactions.map((transaction) => {
           const title = transaction.merchantName || transaction.description;
           const category = formatPlaidCategory(transaction.category);
+          const shownAmount = displayTransactionAmount(transaction.amount);
           return (
             <li
               key={transaction.id}
@@ -50,8 +57,8 @@ export default function TransactionList({ transactions }: { transactions: Transa
                   ) : null}
                 </p>
               </div>
-              <p className={`shrink-0 text-base sm:text-right ${amountToneClass(transaction.amount)}`}>
-                {formatMoney(transaction.amount, transaction.currencyCode)}
+              <p className={`shrink-0 text-base sm:text-right ${amountToneClass(shownAmount)}`}>
+                {formatMoney(shownAmount, transaction.currencyCode)}
               </p>
             </li>
           );

@@ -66,7 +66,7 @@ Keep `PLAID_ENV=sandbox` until Plaid approves the app for real banks. In the [Pl
 4. In Plaid Link, search for **First Platypus Bank** or **Tartan Bank**. These Sandbox institutions do not use OAuth.
 5. Username `user_good`, password `pass_good`. If Link asks for a device code, use `1234`.
 6. After Link closes, Accounts shows each account with its current and available balance. A new connection syncs transactions immediately.
-7. Open **Transactions** (or View transactions on an account). You should see date, merchant, amount, account, a Pending badge when it applies, and the Plaid category. Money out is positive. Money in is negative.
+7. Open **Transactions** (or View transactions on an account). You should see date, merchant, amount, account, a Pending badge when it applies, and the Plaid category. Spending shows as a negative pink amount. Income, refunds, and deposits show as a positive sage amount. The database still stores Plaid's own sign. Account balances stay as the bank reported them.
 8. If you linked a bank before this update, it is still `pending_initial_sync`. Click **Sync now** on that institution, then open Transactions.
 
 A failed sync leaves the bank connected. The card shows the error, and Sync now tries again. Webhooks are not required; Sync now and the sync that runs after linking are enough. A later webhook can call the same sync helper.

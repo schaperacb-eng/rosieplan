@@ -7,6 +7,16 @@ export function amountToneClass(amount: number): string {
   return amount < 0 ? "font-semibold text-rosie-600" : "font-semibold text-sage-700";
 }
 
+/**
+ * Stored transaction amounts keep Plaid's sign (positive = money out).
+ * The screen shows the opposite, matching the rest of RosiePlan: spending is
+ * negative and pink, money in is positive and sage. Account balances are not
+ * transaction amounts and should not be passed through this.
+ */
+export function displayTransactionAmount(storedAmount: number): number {
+  return -storedAmount;
+}
+
 export function formatTransactionDate(isoDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
   if (!match) {

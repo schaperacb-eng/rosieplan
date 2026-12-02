@@ -6,6 +6,7 @@ export type PlaidItemSummary = {
   id: string;
   institution_name: string | null;
   connection_status: string;
+  last_sync_error: string | null;
 };
 
 export type PlaidAccountSummary = {
@@ -18,6 +19,8 @@ export type PlaidAccountSummary = {
   subtype: string | null;
   iso_currency_code: string;
   is_hidden: boolean;
+  current_balance: number | null;
+  available_balance: number | null;
 };
 
 export type ConnectedAccountView = {
@@ -29,12 +32,15 @@ export type ConnectedAccountView = {
   subtype: string | null;
   isoCurrencyCode: string;
   isHidden: boolean;
+  currentBalance: number | null;
+  availableBalance: number | null;
 };
 
 export type ConnectedInstitutionView = {
   id: string;
   institutionName: string;
   connectionStatus: string;
+  syncError: string | null;
   accounts: ConnectedAccountView[];
 };
 
@@ -52,9 +58,9 @@ export type PlaidConnectionReader = {
   };
 };
 
-const ITEM_COLUMNS = "id, institution_name, connection_status";
+const ITEM_COLUMNS = "id, institution_name, connection_status, last_sync_error";
 const ACCOUNT_COLUMNS =
-  "id, plaid_item_id, name, official_name, mask, account_kind, subtype, iso_currency_code, is_hidden";
+  "id, plaid_item_id, name, official_name, mask, account_kind, subtype, iso_currency_code, is_hidden, current_balance, available_balance";
 
 function asItems(data: unknown): PlaidItemSummary[] {
   if (!Array.isArray(data)) {
@@ -73,6 +79,7 @@ function asItems(data: unknown): PlaidItemSummary[] {
         id: record.id,
         institution_name: record.institution_name ?? null,
         connection_status: record.connection_status ?? "pending_initial_sync",
+        last_sync_error: record.last_sync_error ?? null,
       },
     ];
   });
@@ -101,9 +108,19 @@ function asAccounts(data: unknown): PlaidAccountSummary[] {
         subtype: record.subtype ?? null,
         iso_currency_code: record.iso_currency_code ?? "USD",
         is_hidden: Boolean(record.is_hidden),
+        current_balance: moneyOrNull(record.current_balance),
+        available_balance: moneyOrNull(record.available_balance),
       },
     ];
   });
+}
+
+function moneyOrNull(value: unknown): number | null {
+  if (value == null || value === "") {
+    return null;
+  }
+  const number = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(number) ? number : null;
 }
 
 function toAccountView(account: PlaidAccountSummary): ConnectedAccountView {
@@ -116,6 +133,8 @@ function toAccountView(account: PlaidAccountSummary): ConnectedAccountView {
     subtype: account.subtype,
     isoCurrencyCode: account.iso_currency_code,
     isHidden: account.is_hidden,
+    currentBalance: account.current_balance,
+    availableBalance: account.available_balance,
   };
 }
 
@@ -134,6 +153,7 @@ export function groupPlaidConnections(
       id: item.id,
       institutionName: item.institution_name?.trim() || "Connected institution",
       connectionStatus: item.connection_status,
+      syncError: item.last_sync_error,
       accounts: [],
     });
   }
@@ -150,6 +170,7 @@ export function groupPlaidConnections(
       id: key,
       institutionName: "Connected institution",
       connectionStatus: "pending_initial_sync",
+      syncError: null,
       accounts: [toAccountView(account)],
     });
   }

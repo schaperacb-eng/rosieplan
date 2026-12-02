@@ -15,11 +15,13 @@ export class PlaidConfigError extends Error {
 
 export class PlaidConnectError extends Error {
   readonly status: number;
+  readonly plaidErrorCode: string | null;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, plaidErrorCode: string | null = null) {
     super(message);
     this.name = "PlaidConnectError";
     this.status = status;
+    this.plaidErrorCode = plaidErrorCode;
   }
 }
 
@@ -85,20 +87,35 @@ function safePlaidText(value: string, fallback: string): string {
   return redacted;
 }
 
-export function toSafePlaidFailure(error: unknown): { message: string; status: number } {
+export type PlaidFailure = {
+  message: string;
+  status: number;
+  plaidErrorCode: string | null;
+};
+
+export function describePlaidFailure(error: unknown): PlaidFailure {
   if (error instanceof PlaidConfigError || error instanceof PlaidConnectError) {
-    return { message: error.message, status: error.status };
+    return {
+      message: error.message,
+      status: error.status,
+      plaidErrorCode: error instanceof PlaidConnectError ? error.plaidErrorCode : null,
+    };
   }
 
   const plaidError = readPlaidSdkError(error);
   if (!plaidError) {
-    return { message: "The bank connection could not be completed.", status: 502 };
+    return {
+      message: "The bank connection could not be completed.",
+      status: 502,
+      plaidErrorCode: null,
+    };
   }
 
   if (plaidError.statusCode === 401 || plaidError.statusCode === 403) {
     return {
       message: "Plaid rejected the API credentials. Check PLAID_CLIENT_ID, PLAID_SECRET, and PLAID_ENV.",
       status: 500,
+      plaidErrorCode: plaidError.body.errorCode ?? null,
     };
   }
 
@@ -106,6 +123,7 @@ export function toSafePlaidFailure(error: unknown): { message: string; status: n
     return {
       message: "Plaid is rate limiting requests. Try again in a few minutes.",
       status: 503,
+      plaidErrorCode: plaidError.body.errorCode ?? null,
     };
   }
 
@@ -122,7 +140,13 @@ export function toSafePlaidFailure(error: unknown): { message: string; status: n
   return {
     message: detail,
     status: plaidError.statusCode === 400 ? 400 : 502,
+    plaidErrorCode: plaidError.body.errorCode ?? null,
   };
+}
+
+export function toSafePlaidFailure(error: unknown): { message: string; status: number } {
+  const failure = describePlaidFailure(error);
+  return { message: failure.message, status: failure.status };
 }
 
 export function safeDbMessage(message: string, fallback: string): string {
@@ -138,9 +162,13 @@ export function safeDbMessage(message: string, fallback: string): string {
     return "Database is missing the Plaid Vault helpers. Apply the latest bank migrations and reload the API schema.";
   }
 
+  if (/current_balance|available_balance|balance_limit/i.test(redacted)) {
+    return "Apply supabase/migrations/20261202190000_plaid_account_balances.sql in the Supabase SQL editor, then reload the API schema.";
+  }
+
   if (
     /does not exist|schema cache/i.test(redacted) &&
-    /plaid_items|financial_accounts|plaid_items_client/i.test(redacted)
+    /plaid_items|financial_accounts|plaid_items_client|imported_transactions/i.test(redacted)
   ) {
     return "Bank tables are not available yet. Apply the bank migrations and reload the API schema.";
   }

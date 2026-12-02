@@ -87,6 +87,9 @@ describe("createSupabasePlaidConnectionStore", () => {
         subtype: "checking",
         accountKind: "checking",
         isoCurrencyCode: "USD",
+        currentBalance: 110,
+        availableBalance: 100,
+        balanceLimit: null,
       },
     ]);
 

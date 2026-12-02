@@ -73,6 +73,7 @@ describe("ConnectedAccounts", () => {
             id: "item-1",
             institutionName: "First Platypus Bank",
             connectionStatus: "pending_initial_sync",
+            syncError: null,
             accounts: [
               {
                 id: "acct-1",
@@ -83,6 +84,8 @@ describe("ConnectedAccounts", () => {
                 subtype: "checking",
                 isoCurrencyCode: "USD",
                 isHidden: false,
+                currentBalance: 110,
+                availableBalance: 100,
               },
             ],
           },

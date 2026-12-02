@@ -1,3 +1,4 @@
+import { roundMoneyOrNull } from "@/lib/plaid/normalize-transaction";
 import type { AccountKind } from "@/lib/types/financial-account";
 
 export type PlaidAccountInput = {
@@ -10,6 +11,9 @@ export type PlaidAccountInput = {
   balances?: {
     iso_currency_code?: string | null;
     unofficial_currency_code?: string | null;
+    current?: number | null;
+    available?: number | null;
+    limit?: number | null;
   } | null;
 };
 
@@ -21,6 +25,9 @@ export type MappedPlaidAccount = {
   subtype: string | null;
   accountKind: AccountKind;
   isoCurrencyCode: string;
+  currentBalance: number | null;
+  availableBalance: number | null;
+  balanceLimit: number | null;
 };
 
 const CHECKING_SUBTYPES = new Set([
@@ -105,6 +112,9 @@ export function mapPlaidAccount(account: PlaidAccountInput): MappedPlaidAccount 
     subtype,
     accountKind: mapAccountKind(account.type, account.subtype),
     isoCurrencyCode: mapCurrency(account.balances),
+    currentBalance: roundMoneyOrNull(account.balances?.current),
+    availableBalance: roundMoneyOrNull(account.balances?.available),
+    balanceLimit: roundMoneyOrNull(account.balances?.limit),
   };
 }
 

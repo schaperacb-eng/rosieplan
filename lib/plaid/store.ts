@@ -120,6 +120,10 @@ export function createSupabasePlaidConnectionStore(
             subtype: account.subtype,
             iso_currency_code: account.isoCurrencyCode,
             is_hidden: false,
+            current_balance: account.currentBalance,
+            available_balance: account.availableBalance,
+            balance_limit: account.balanceLimit,
+            balance_updated_at: new Date().toISOString(),
           })),
         )
         .select("id, name, mask, account_kind, subtype");

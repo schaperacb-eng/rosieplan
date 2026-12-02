@@ -107,6 +107,9 @@ export async function connectPlaidItem(
         subtype: account.subtype,
         accountKind: account.accountKind,
         isoCurrencyCode: account.isoCurrencyCode,
+        currentBalance: account.currentBalance,
+        availableBalance: account.availableBalance,
+        balanceLimit: account.balanceLimit,
       })),
     );
 

@@ -3,8 +3,9 @@ import "server-only";
 import { Plaid, type PlaidClient } from "plaid";
 import { createPlaidClient } from "@/lib/plaid/client";
 import { getPlaidConfig, PLAID_CLIENT_NAME, type PlaidConfig } from "@/lib/plaid/config";
-import { PlaidConfigError, PlaidConnectError, toSafePlaidFailure } from "@/lib/plaid/errors";
+import { PlaidConfigError, PlaidConnectError, describePlaidFailure } from "@/lib/plaid/errors";
 import { dedupePlaidAccounts } from "@/lib/plaid/map-account";
+import { toRemovedSyncTransaction, toSyncTransaction, type PlaidSyncPage } from "@/lib/plaid/sync-page";
 import type { PlaidAccountsFetch, PlaidGateway } from "@/lib/plaid/types";
 
 function clip(value: string, max: number): string {
@@ -34,8 +35,8 @@ async function wrapPlaid<T>(fn: () => Promise<T>): Promise<T> {
     if (error instanceof PlaidConfigError || error instanceof PlaidConnectError) {
       throw error;
     }
-    const failure = toSafePlaidFailure(error);
-    throw new PlaidConnectError(failure.message, failure.status);
+    const failure = describePlaidFailure(error);
+    throw new PlaidConnectError(failure.message, failure.status, failure.plaidErrorCode);
   }
 }
 
@@ -97,6 +98,36 @@ export function createPlaidGateway(options?: {
         consentExpirationTime: parseConsent(response.item?.consent_expiration_time),
       };
       return fetched;
+    },
+
+    async syncTransactions(accessToken: string, cursor: string | null) {
+      const client = resolveClient();
+      const response = await wrapPlaid(() =>
+        client.transactions.sync({
+          access_token: accessToken,
+          count: 100,
+          options: { include_original_description: true },
+          ...(cursor ? { cursor } : {}),
+        }),
+      );
+      const page: PlaidSyncPage = {
+        added: (response.added ?? []).flatMap((transaction) => {
+          const mapped = toSyncTransaction(transaction);
+          return mapped ? [mapped] : [];
+        }),
+        modified: (response.modified ?? []).flatMap((transaction) => {
+          const mapped = toSyncTransaction(transaction);
+          return mapped ? [mapped] : [];
+        }),
+        removed: (response.removed ?? []).flatMap((transaction) => {
+          const mapped = toRemovedSyncTransaction(transaction);
+          return mapped ? [mapped] : [];
+        }),
+        nextCursor: response.next_cursor ?? "",
+        hasMore: Boolean(response.has_more),
+        accounts: dedupePlaidAccounts(response.accounts ?? []),
+      };
+      return page;
     },
 
     async removeItem(accessToken: string) {

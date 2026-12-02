@@ -137,4 +137,69 @@ describe("createPlaidGateway", () => {
     expect(fetched).not.toHaveProperty("accessToken");
     expect(JSON.stringify(fetched)).not.toContain(SECRET);
   });
+
+  it("syncs with the stored cursor and does not return the access token", async () => {
+    let syncRequest: Record<string, unknown> | null = null;
+    const client = {
+      link: { createToken: async () => ({ link_token: "link-sandbox-123" }) },
+      item: {
+        exchangePublicToken: async () => ({ access_token: SECRET, item_id: "item-1" }),
+        remove: async () => ({}),
+      },
+      accounts: { get: async () => ({ accounts: [], item: {} }) },
+      transactions: {
+        sync: async (request: Record<string, unknown>) => {
+          syncRequest = request;
+          return {
+            added: [
+              {
+                transaction_id: "txn-1",
+                account_id: "acc-1",
+                amount: 6.33,
+                iso_currency_code: "USD",
+                date: "2026-03-02",
+                name: "Starbucks",
+                merchant_name: "Starbucks",
+                pending: true,
+                pending_transaction_id: null,
+                personal_finance_category: { primary: "FOOD_AND_DRINK", detailed: "FOOD_AND_DRINK_COFFEE" },
+              },
+            ],
+            modified: [],
+            removed: [{ transaction_id: "old-1", account_id: "acc-1" }],
+            next_cursor: "cursor-2",
+            has_more: false,
+            accounts: [
+              {
+                account_id: "acc-1",
+                name: "Plaid Checking",
+                type: "depository",
+                subtype: "checking",
+                balances: { iso_currency_code: "USD", current: 110.1, available: 100.2 },
+              },
+            ],
+          };
+        },
+      },
+    };
+
+    const gateway = createPlaidGateway({
+      client: client as unknown as PlaidClient,
+      config,
+    });
+    const page = await gateway.syncTransactions(SECRET, "cursor-1");
+    expect(syncRequest).toMatchObject({
+      access_token: SECRET,
+      cursor: "cursor-1",
+      count: 100,
+      options: { include_original_description: true },
+    });
+    expect(page.nextCursor).toBe("cursor-2");
+    expect(page.added[0]?.merchantName).toBe("Starbucks");
+    expect(page.added[0]?.pending).toBe(true);
+    expect(page.removed).toEqual([{ transactionId: "old-1", accountId: "acc-1" }]);
+    expect(page.accounts[0]?.currentBalance).toBe(110.1);
+    expect(page).not.toHaveProperty("accessToken");
+    expect(JSON.stringify(page)).not.toContain(SECRET);
+  });
 });

@@ -40,6 +40,9 @@ describe("mapPlaidAccount", () => {
       subtype: "checking",
       accountKind: "checking",
       isoCurrencyCode: "USD",
+      currentBalance: null,
+      availableBalance: null,
+      balanceLimit: null,
     });
   });
 

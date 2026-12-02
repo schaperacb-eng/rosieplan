@@ -29,6 +29,9 @@ function createHarness(options?: { failAccounts?: boolean }) {
           subtype: "checking",
           accountKind: "checking",
           isoCurrencyCode: "USD",
+          currentBalance: 110,
+          availableBalance: 100,
+          balanceLimit: null,
         },
       ],
       institutionId: "ins_109508",
@@ -38,6 +41,14 @@ function createHarness(options?: { failAccounts?: boolean }) {
     removeItem: async () => {
       removed = true;
     },
+    syncTransactions: async () => ({
+      added: [],
+      modified: [],
+      removed: [],
+      nextCursor: "cursor-1",
+      hasMore: false,
+      accounts: [],
+    }),
   };
   const store: PlaidConnectionStore = {
     async insertItem(item) {

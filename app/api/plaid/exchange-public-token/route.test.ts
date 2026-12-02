@@ -16,10 +16,15 @@ vi.mock("@/lib/supabase/service", () => ({
   createServiceClient: vi.fn(),
 }));
 
+vi.mock("@/lib/plaid/sync-item", () => ({
+  syncPlaidItem: vi.fn(),
+}));
+
 import { revalidatePath } from "next/cache";
 import { getPlaidApiUser } from "@/lib/plaid/api-auth";
 import { createPlaidGateway } from "@/lib/plaid/gateway";
 import { createServiceClient } from "@/lib/supabase/service";
+import { syncPlaidItem } from "@/lib/plaid/sync-item";
 import { POST } from "@/app/api/plaid/exchange-public-token/route";
 
 const ACCESS_TOKEN = "access-sandbox-do-not-leak";
@@ -103,6 +108,14 @@ describe("POST /api/plaid/exchange-public-token", () => {
     const supabase = createFakeSupabase();
     vi.mocked(getPlaidApiUser).mockResolvedValue({ userId: "user-real" });
     vi.mocked(createServiceClient).mockReturnValue(supabase as never);
+    vi.mocked(syncPlaidItem).mockResolvedValue({
+      ok: true,
+      connectionStatus: "active",
+      added: 2,
+      modified: 0,
+      removed: 0,
+      error: null,
+    });
     vi.mocked(createPlaidGateway).mockReturnValue({
       createLinkToken: async () => "link-sandbox-1",
       exchangePublicToken: async () => ({ accessToken: ACCESS_TOKEN, itemId: "item-plaid-1" }),
@@ -116,6 +129,9 @@ describe("POST /api/plaid/exchange-public-token", () => {
             subtype: "checking",
             accountKind: "checking" as const,
             isoCurrencyCode: "USD",
+            currentBalance: 110,
+            availableBalance: 100,
+            balanceLimit: null,
           },
         ],
         institutionId: "ins_109508",
@@ -123,6 +139,14 @@ describe("POST /api/plaid/exchange-public-token", () => {
         consentExpirationTime: null,
       }),
       removeItem: async () => undefined,
+      syncTransactions: async () => ({
+        added: [],
+        modified: [],
+        removed: [],
+        nextCursor: "cursor-1",
+        hasMore: false,
+        accounts: [],
+      }),
     });
 
     const response = await POST(
@@ -139,7 +163,7 @@ describe("POST /api/plaid/exchange-public-token", () => {
       item: {
         id: "row-1",
         institutionName: "First Platypus Bank",
-        connectionStatus: "pending_initial_sync",
+        connectionStatus: "active",
       },
       accounts: [
         {
@@ -150,7 +174,12 @@ describe("POST /api/plaid/exchange-public-token", () => {
           subtype: "checking",
         },
       ],
+      sync: { added: 2, modified: 0, removed: 0, error: null },
     });
+    const syncArgs = vi.mocked(syncPlaidItem).mock.calls[0]?.[0];
+    expect(syncArgs?.userId).toBe("user-real");
+    expect(syncArgs?.itemRowId).toBe("row-1");
+    expect(syncArgs).not.toHaveProperty("accessToken");
     expect(JSON.stringify(body)).not.toContain(ACCESS_TOKEN);
     expect(JSON.stringify(body)).not.toContain(PUBLIC_TOKEN);
     expect(JSON.stringify(body)).not.toContain("user-attacker");

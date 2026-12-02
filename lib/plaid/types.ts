@@ -1,5 +1,6 @@
 import type { MappedPlaidAccount } from "@/lib/plaid/map-account";
 import type { InstitutionFallback } from "@/lib/plaid/exchange-request";
+import type { PlaidSyncPage } from "@/lib/plaid/sync-page";
 import type { PlaidConnectionStatus } from "@/lib/types/financial-account";
 
 export type PlaidAccountsFetch = {
@@ -16,6 +17,7 @@ export type PlaidGateway = {
   ) => Promise<{ accessToken: string; itemId: string }>;
   fetchAccounts: (accessToken: string) => Promise<PlaidAccountsFetch>;
   removeItem: (accessToken: string) => Promise<void>;
+  syncTransactions: (accessToken: string, cursor: string | null) => Promise<PlaidSyncPage>;
 };
 
 export type NewPlaidItem = {
@@ -36,6 +38,9 @@ export type NewFinancialAccount = {
   subtype: string | null;
   accountKind: MappedPlaidAccount["accountKind"];
   isoCurrencyCode: string;
+  currentBalance: number | null;
+  availableBalance: number | null;
+  balanceLimit: number | null;
 };
 
 export type StoredFinancialAccount = {

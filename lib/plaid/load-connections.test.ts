@@ -25,11 +25,13 @@ describe("groupPlaidConnections", () => {
           id: "item-b",
           institution_name: "Second Bank",
           connection_status: "active",
+          last_sync_error: null,
         },
         {
           id: "item-a",
           institution_name: "  First Platypus Bank ",
           connection_status: "pending_initial_sync",
+          last_sync_error: null,
         },
       ],
       [
@@ -43,6 +45,8 @@ describe("groupPlaidConnections", () => {
           subtype: "savings",
           iso_currency_code: "USD",
           is_hidden: false,
+          current_balance: 210,
+          available_balance: 200,
         },
         {
           id: "acct-1",
@@ -54,6 +58,8 @@ describe("groupPlaidConnections", () => {
           subtype: "checking",
           iso_currency_code: "USD",
           is_hidden: false,
+          current_balance: 110,
+          available_balance: 100,
         },
         {
           id: "acct-orphan",
@@ -65,6 +71,8 @@ describe("groupPlaidConnections", () => {
           subtype: "credit card",
           iso_currency_code: "USD",
           is_hidden: true,
+          current_balance: null,
+          available_balance: null,
         },
       ],
     );

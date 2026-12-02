@@ -22,11 +22,11 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 ## Bank connections (Plaid Sandbox)
 
-A signed-in user can link a Plaid Sandbox institution from **Accounts** (`/dashboard/accounts`) and see the accounts RosiePlan stored. Access tokens stay on the server and are saved with the Supabase Vault helpers. Transaction import, webhooks, and production connections are later phases.
+A signed-in user can link a bank from **Accounts**, import transactions, and review them under **Transactions**. Access tokens stay on the server. Sandbox is the default; set `PLAID_ENV=production` only after Plaid approves Production access. `development` is not a valid environment.
 
 Copy `.env.example` to `.env.local` and set `PLAID_CLIENT_ID`, `PLAID_SECRET`, and `PLAID_ENV` (`sandbox` by default), plus `SUPABASE_SERVICE_ROLE_KEY` and the existing Supabase URL and publishable key. Do not prefix the Plaid secret or the service role key with `NEXT_PUBLIC_`, and do not commit real secrets.
 
-Apply the bank migrations through `supabase/migrations/20261202120000_plaid_vault_public_rpc.sql`. Sandbox login for First Platypus Bank is username `user_good` and password `pass_good`. Full steps are in [docs/plaid-sandbox-setup.md](docs/plaid-sandbox-setup.md).
+Apply the bank migrations through `supabase/migrations/20261202190000_plaid_account_balances.sql`. If the earlier migrations are already applied, that balances file is the only new one. Sandbox login is username `user_good` and password `pass_good` at First Platypus Bank or Tartan Bank. Then use **Sync now** if the connection was created before transaction import. Full steps are in [docs/plaid-sandbox-setup.md](docs/plaid-sandbox-setup.md).
 
 ## Learn More
 

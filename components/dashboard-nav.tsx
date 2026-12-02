@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const navLinks = [
   { href: "/dashboard", label: "Budget" },
   { href: "/dashboard/savings", label: "Savings" },
+  { href: "/dashboard/accounts", label: "Accounts" },
   { href: "/dashboard/assets", label: "Assets" },
   { href: "/dashboard/debt", label: "Debt" },
   { href: "/dashboard/categories", label: "Categories" },

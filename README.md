@@ -20,6 +20,14 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Bank connections (Plaid Sandbox)
+
+A signed-in user can link a Plaid Sandbox institution from **Accounts** (`/dashboard/accounts`) and see the accounts RosiePlan stored. Access tokens stay on the server and are saved with the Supabase Vault helpers. Transaction import, webhooks, and production connections are later phases.
+
+Copy `.env.example` to `.env.local` and set `PLAID_CLIENT_ID`, `PLAID_SECRET`, and `PLAID_ENV` (`sandbox` by default), plus `SUPABASE_SERVICE_ROLE_KEY` and the existing Supabase URL and publishable key. Do not prefix the Plaid secret or the service role key with `NEXT_PUBLIC_`, and do not commit real secrets.
+
+Apply the bank migrations through `supabase/migrations/20261202120000_plaid_vault_public_rpc.sql`. Sandbox login for First Platypus Bank is username `user_good` and password `pass_good`. Full steps are in [docs/plaid-sandbox-setup.md](docs/plaid-sandbox-setup.md).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

@@ -9,6 +9,7 @@ export default function DashboardLayout({
 }) {
   return (
     <div className="flex min-h-full flex-col bg-cream">
+      <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js" async />
       <header className="sticky top-0 z-50 border-b border-rosie-100/70 bg-white/85 backdrop-blur-md print:hidden">
         <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-6">

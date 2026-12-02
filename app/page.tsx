@@ -22,8 +22,8 @@ export default function Home() {
   return (
     <div className="flex min-h-full flex-col bg-cream">
       {/* Navigation */}
-      <header className="sticky top-0 z-50 border-b border-rosie-100/70 bg-white/85 backdrop-blur-md">
-        <nav className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+      <header className="pt-safe sticky top-0 z-50 border-b border-rosie-100/70 bg-white/85 backdrop-blur-md">
+        <nav className="safe-inline mx-auto flex h-16 max-w-6xl items-center justify-between">
           <Link
             href="/"
             className="text-xl font-semibold tracking-tight text-sage-700 sm:text-2xl"
@@ -110,7 +110,7 @@ export default function Home() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-sage-100 bg-sage-50 px-4 py-8 text-center sm:px-6 lg:px-8">
+      <footer className="footer-pad safe-inline border-t border-sage-100 bg-sage-50 text-center">
         <p className="text-sm text-sage-600">© 2026 RosiePlan</p>
       </footer>
     </div>

@@ -9,8 +9,8 @@ type AuthShellProps = {
 export default function AuthShell({ title, subtitle, children }: AuthShellProps) {
   return (
     <div className="flex min-h-full flex-col bg-cream">
-      <header className="border-b border-rosie-100/70 bg-white/85 backdrop-blur-md">
-        <nav className="mx-auto flex h-16 max-w-6xl items-center px-4 sm:px-6 lg:px-8">
+      <header className="pt-safe border-b border-rosie-100/70 bg-white/85 backdrop-blur-md">
+        <nav className="safe-inline mx-auto flex h-16 max-w-6xl items-center">
           <Link
             href="/"
             className="text-xl font-semibold tracking-tight text-sage-700 sm:text-2xl"
@@ -20,7 +20,7 @@ export default function AuthShell({ title, subtitle, children }: AuthShellProps)
         </nav>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
+      <main className="auth-main-pad safe-inline flex flex-1 items-center justify-center">
         <div className="w-full max-w-md">
           <div className="rounded-2xl border border-sage-100 bg-white p-8 shadow-sm">
             <h1 className="text-2xl font-bold text-sage-700">{title}</h1>

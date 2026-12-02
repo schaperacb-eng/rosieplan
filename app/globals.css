@@ -23,7 +23,7 @@
   --sage-700: #4f6b45;
 
   --dashboard-nav-height: 4rem;
-  --dashboard-mobile-nav-height: 3.25rem;
+  --dashboard-mobile-nav-height: calc(3.75rem + env(safe-area-inset-bottom, 0px));
   --ledger-date-col-width: 7.5rem;
   --ledger-desc-col-width: 14rem;
 }
@@ -50,13 +50,59 @@
   --font-mono: var(--font-geist-mono);
 }
 
+html {
+  background: var(--background);
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+.safe-inline {
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.auth-main-pad {
+  padding-top: 3rem;
+  padding-bottom: max(3rem, env(safe-area-inset-bottom, 0px));
+}
+
+.footer-pad {
+  padding-top: 2rem;
+  padding-bottom: max(2rem, env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 640px) {
+  .safe-inline {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (min-width: 1024px) {
+  .safe-inline {
+    padding-left: max(2rem, env(safe-area-inset-left, 0px));
+    padding-right: max(2rem, env(safe-area-inset-right, 0px));
+  }
+}
+
 @media print {
+  .safe-inline {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
   @page {
     size: letter;
     margin: 0.5in;

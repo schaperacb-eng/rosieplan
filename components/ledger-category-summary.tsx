@@ -215,7 +215,7 @@ function CategorySummarySection({
             />
           </div>
 
-          <div className="hidden overflow-x-auto md:block">
+          <div className="hidden max-w-full overflow-x-auto md:block">
             <CategorySummaryTable
               rows={[...section.rows, section.totals]}
               sectionActualTotal={sectionActualTotal}

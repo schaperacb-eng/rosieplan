@@ -674,7 +674,7 @@ function LedgerTable({
       <div className="border-b border-sage-100 px-6 py-4">
         <h2 className="text-lg font-semibold text-sage-700">Ledger</h2>
       </div>
-      <div className="ledger-scroll max-h-[min(70vh,calc(100vh-13rem))] overflow-auto sm:max-h-[calc(100vh-14rem)]">
+      <div className="ledger-scroll max-h-[min(70vh,calc(100vh-13rem))] max-w-full overflow-auto sm:max-h-[calc(100vh-14rem)]">
         <table className="min-w-[960px] w-full border-separate border-spacing-0 text-left text-sm">
           <thead className="text-sage-600">
             <tr>

@@ -76,6 +76,72 @@ export function shouldWriteBudgetItem(providerLifecycle: string): boolean {
   return providerLifecycle === "posted" || providerLifecycle === "pending";
 }
 
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** How much one bank charge adds to a planned line. Income stays positive; a refund reduces an expense. */
+export function chargeContribution(storedAmount: number, lineType: string): number {
+  return bankImportBudgetAmounts(storedAmount, lineType === "income" ? "income" : "expense").actualAmount;
+}
+
+/**
+ * Hand-typed actuals stay stored as entered. Linked bank charges are added on top
+ * for display and budget math. No links leaves the stored actual unchanged.
+ */
+export function overlayLinkedSpend<T extends { actual_amount: number | null }>(
+  item: T,
+  linkedSum: number | undefined,
+): T {
+  if (linkedSum == null || Number.isNaN(linkedSum)) {
+    return item;
+  }
+  const manual = item.actual_amount == null ? 0 : Number(item.actual_amount);
+  return { ...item, actual_amount: roundMoney(manual + linkedSum) };
+}
+
+export type SpendLink = { budgetItemId: string; importId: string };
+export type SpendImport = {
+  id: string;
+  amount: number;
+  providerLifecycle: string;
+  supersededById: string | null;
+};
+export type SpendTarget = { id: string; type: string; source: string | null };
+
+/** Sum of live pending and posted charges applied to each planned line. */
+export function sumLinkedSpend(
+  targets: SpendTarget[],
+  links: SpendLink[],
+  imports: SpendImport[],
+): Record<string, number> {
+  const targetById = new Map(targets.map((target) => [target.id, target]));
+  const importById = new Map(imports.map((row) => [row.id, row]));
+  const totals = new Map<string, number>();
+  for (const link of links) {
+    const target = targetById.get(link.budgetItemId);
+    const row = importById.get(link.importId);
+    if (!target || target.source === "bank_import" || !row) {
+      continue;
+    }
+    if (row.supersededById || row.providerLifecycle === "removed") {
+      continue;
+    }
+    if (row.providerLifecycle !== "pending" && row.providerLifecycle !== "posted") {
+      continue;
+    }
+    totals.set(
+      link.budgetItemId,
+      (totals.get(link.budgetItemId) ?? 0) + chargeContribution(row.amount, target.type),
+    );
+  }
+  const result: Record<string, number> = {};
+  for (const [id, total] of totals) {
+    result[id] = roundMoney(total);
+  }
+  return result;
+}
+
 export type BankImportSnapshot = {
   id: string;
   providerLifecycle: "pending" | "posted" | "removed";

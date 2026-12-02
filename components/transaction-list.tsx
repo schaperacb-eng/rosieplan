@@ -1,3 +1,4 @@
+import TransactionLineApply, { type ApplyLineOption } from "@/components/transaction-line-apply";
 import {
   amountToneClass,
   displayTransactionAmount,
@@ -5,6 +6,7 @@ import {
   formatPlaidCategory,
   formatTransactionDate,
 } from "@/lib/plaid/display";
+import { monthKeyFromTransactionDate } from "@/lib/plaid/review";
 
 export type TransactionListItem = {
   id: string;
@@ -16,9 +18,20 @@ export type TransactionListItem = {
   accountName: string;
   pending: boolean;
   category: { primary?: string | null; detailed?: string | null } | null;
+  reviewStatus?: string;
+  categoryId?: string | null;
+  appliedLineId?: string | null;
 };
 
-export default function TransactionList({ transactions }: { transactions: TransactionListItem[] }) {
+export type TransactionPlannedLine = ApplyLineOption & { month: string };
+
+export default function TransactionList({
+  transactions,
+  plannedLines = [],
+}: {
+  transactions: TransactionListItem[];
+  plannedLines?: TransactionPlannedLine[];
+}) {
   if (transactions.length === 0) {
     return (
       <section className="rounded-2xl border border-dashed border-sage-200 bg-white p-8 text-center shadow-sm">
@@ -56,6 +69,18 @@ export default function TransactionList({ transactions }: { transactions: Transa
                     </span>
                   ) : null}
                 </p>
+                {transaction.reviewStatus === "committed" ||
+                transaction.reviewStatus === "categorized" ||
+                transaction.reviewStatus === "matched" ? (
+                  <TransactionLineApply
+                    transactionId={transaction.id}
+                    categoryId={transaction.categoryId ?? null}
+                    appliedLineId={transaction.appliedLineId ?? null}
+                    lines={plannedLines.filter(
+                      (line) => line.month === monthKeyFromTransactionDate(transaction.date),
+                    )}
+                  />
+                ) : null}
               </div>
               <p className={`shrink-0 text-base sm:text-right ${amountToneClass(shownAmount)}`}>
                 {formatMoney(shownAmount, transaction.currencyCode)}

@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   bankImportBudgetAmounts,
   budgetItemTypeFor,
+  chargeContribution,
   decideMatchActual,
   findMerchantRule,
   isInboxTransaction,
   normalizeMerchantKey,
+  overlayLinkedSpend,
   planPendingBudgetFollowUp,
   shouldWriteBudgetItem,
+  sumLinkedSpend,
   type BankImportSnapshot,
   type LinkedBudgetItem,
   type PostedSuccessor,
@@ -146,6 +149,55 @@ describe("planPendingBudgetFollowUp", () => {
         month: "2026-03-01",
       },
     ]);
+  });
+});
+
+describe("linked charges on a planned line", () => {
+  const allowance = {
+    id: "allowance",
+    actual_amount: null as number | null,
+    type: "expense",
+    source: "manual",
+  };
+
+  it("adds several charges onto the line and keeps a hand-typed actual", () => {
+    const totals = sumLinkedSpend(
+      [allowance],
+      [
+        { budgetItemId: "allowance", importId: "charge-1" },
+        { budgetItemId: "allowance", importId: "charge-2" },
+      ],
+      [
+        { id: "charge-1", amount: 75, providerLifecycle: "posted", supersededById: null },
+        { id: "charge-2", amount: 20, providerLifecycle: "pending", supersededById: null },
+      ],
+    );
+    expect(totals.allowance).toBe(95);
+    expect(overlayLinkedSpend(allowance, totals.allowance).actual_amount).toBe(95);
+    expect(allowance.actual_amount).toBeNull();
+
+    const withTyped = { ...allowance, actual_amount: 40 };
+    expect(overlayLinkedSpend(withTyped, 75).actual_amount).toBe(115);
+    expect(withTyped.actual_amount).toBe(40);
+  });
+
+  it("follows a changed amount and drops a removed pending charge", () => {
+    expect(chargeContribution(80, "expense")).toBe(80);
+    const totals = sumLinkedSpend(
+      [allowance, { id: "bank-row", type: "expense", source: "bank_import" }],
+      [
+        { budgetItemId: "allowance", importId: "kept" },
+        { budgetItemId: "allowance", importId: "gone" },
+        { budgetItemId: "bank-row", importId: "own" },
+      ],
+      [
+        { id: "kept", amount: 80, providerLifecycle: "posted", supersededById: null },
+        { id: "gone", amount: 75, providerLifecycle: "removed", supersededById: null },
+        { id: "own", amount: 10, providerLifecycle: "posted", supersededById: null },
+      ],
+    );
+    expect(totals).toEqual({ allowance: 80 });
+    expect(overlayLinkedSpend({ actual_amount: null }, undefined).actual_amount).toBeNull();
   });
 });
 

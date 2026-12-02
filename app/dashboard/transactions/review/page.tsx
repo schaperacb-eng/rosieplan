@@ -90,8 +90,10 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
         suggestion: formatPlaidCategory(suggestionSource),
         autoAssigned: Boolean(row.auto_assigned),
         reviewStatus: typeof row.review_status === "string" ? row.review_status : "unreviewed",
+        categoryId: typeof row.category_id === "string" ? row.category_id : null,
         categoryName:
           typeof row.category_id === "string" ? (categoryNames.get(row.category_id) ?? null) : null,
+        appliedLineId: null,
       },
     ];
   });
@@ -154,7 +156,34 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
         month: line.month,
         actualAmount: line.actualAmount,
         type: line.type,
+        loanId: line.loanId,
       }));
+    }
+  }
+
+  const plannedIds = new Set(plannedLines.map((line) => line.id));
+  if (items.length > 0 && plannedIds.size > 0) {
+    const { data: linkRows } = await supabase
+      .from("imported_transaction_ledger_links")
+      .select("imported_transaction_id, budget_item_id")
+      .eq("user_id", user.id)
+      .eq("link_kind", "commit_single")
+      .in(
+        "imported_transaction_id",
+        items.map((item) => item.id),
+      );
+    const appliedByImport = new Map<string, string>();
+    for (const row of (linkRows ?? []) as { imported_transaction_id?: string; budget_item_id?: string }[]) {
+      if (
+        row.imported_transaction_id &&
+        row.budget_item_id &&
+        plannedIds.has(row.budget_item_id)
+      ) {
+        appliedByImport.set(row.imported_transaction_id, row.budget_item_id);
+      }
+    }
+    for (const item of items) {
+      item.appliedLineId = appliedByImport.get(item.id) ?? null;
     }
   }
 
@@ -167,8 +196,8 @@ export default async function ReviewPage({ searchParams }: ReviewPageProps) {
         <h1 className="mt-1 text-3xl font-bold text-sage-700">To review</h1>
         <p className="mt-2 max-w-xl text-sage-600">
           Give each bank transaction a category. It counts as actual spending right away, including while it
-          is still pending, and it does not add a second plan. If the bank changes the amount or drops the
-          charge, the budget row follows.
+          is still pending. Leave “Apply to a planned line” empty to keep its own budget row. Pick a planned
+          line to add the charge onto that line instead.
         </p>
       </div>
       <div className="flex gap-2">

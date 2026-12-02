@@ -25,7 +25,9 @@ export type ReviewInboxItem = {
   suggestion: string | null;
   autoAssigned: boolean;
   reviewStatus: string;
+  categoryId: string | null;
   categoryName: string | null;
+  appliedLineId: string | null;
 };
 
 export type ReviewCategory = {
@@ -41,6 +43,7 @@ export type ReviewPlannedLine = {
   month: string;
   actualAmount: number | null;
   type: string;
+  loanId?: string | null;
 };
 
 export type ManualActual = {
@@ -67,6 +70,7 @@ export default function ReviewInbox({
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>([]);
   const [categoryById, setCategoryById] = useState<Record<string, string>>({});
+  const [applyLineById, setApplyLineById] = useState<Record<string, string>>({});
   const [lineById, setLineById] = useState<Record<string, string>>({});
   const [replaceById, setReplaceById] = useState<Record<string, boolean>>({});
   const [ruleById, setRuleById] = useState<Record<string, boolean>>({});
@@ -129,12 +133,24 @@ export default function ReviewInbox({
             const shown = displayTransactionAmount(item.storedAmount);
             const label = merchantLabel(item.merchantName, item.description);
             const month = monthKeyFromTransactionDate(item.date);
-            const categoryId = categoryById[item.id] ?? "";
+            const categoryId = categoryById[item.id] ?? item.categoryId ?? "";
             const category = categories.find((entry) => entry.id === categoryId);
             const manual = category
               ? manualLookup.get(`${month}:${category.name}`)
               : undefined;
             const lines = plannedLines.filter((line) => line.month === month);
+            const applyLineId =
+              applyLineById[item.id] !== undefined ? applyLineById[item.id] : (item.appliedLineId ?? "");
+            const applyChoices = lines.filter((line) => {
+              if (line.type === "savings" || line.loanId) {
+                return false;
+              }
+              if (category && line.category !== category.name) {
+                return false;
+              }
+              return true;
+            });
+            const applyLine = applyChoices.find((line) => line.id === applyLineId) ?? null;
             return (
               <li key={item.id} className="rounded-2xl border border-sage-100 bg-white p-4 shadow-sm sm:p-5">
                 <div className="flex items-start gap-3">
@@ -201,11 +217,38 @@ export default function ReviewInbox({
                         </optgroup>
                       </select>
                     </label>
-                    {manual != null && manual > 0 ? (
+                    {!applyLine && manual != null && manual > 0 ? (
                       <p className="mt-2 text-sm text-rosie-600">
                         This category already has {formatMoney(manual)} entered by hand this month. Assigning
                         adds the bank amount as its own actual. Match a planned line if that hand entry is this
                         purchase.
+                      </p>
+                    ) : null}
+                    <label className="mt-3 block text-sm font-medium text-sage-600">
+                      Apply to a planned line
+                      <select
+                        className={selectClass}
+                        value={applyChoices.some((line) => line.id === applyLineId) ? applyLineId : ""}
+                        onChange={(event) =>
+                          setApplyLineById((current) => ({ ...current, [item.id]: event.target.value }))
+                        }
+                      >
+                        <option value="">None — its own budget line</option>
+                        {applyChoices.map((line) => (
+                          <option key={line.id} value={line.id}>
+                            {line.name} · {line.category}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p className="mt-1 text-sm text-sage-600">
+                      Leave this as none to keep a separate budget line. Several charges can add up on one
+                      planned line, on top of an amount you already typed.
+                    </p>
+                    {applyLine && applyLine.actualAmount != null && applyLine.actualAmount !== 0 ? (
+                      <p className="mt-2 text-sm text-rosie-600">
+                        This adds onto the {formatMoney(applyLine.actualAmount)} already typed on {applyLine.name}.
+                        It does not replace that amount.
                       </p>
                     ) : null}
                     <label className="mt-3 flex items-start gap-2 text-sm text-sage-700">
@@ -223,12 +266,15 @@ export default function ReviewInbox({
                       <button
                         type="button"
                         className={primaryClass}
-                        disabled={pending || !categoryId}
+                        disabled={pending || (!categoryId && !applyChoices.some((line) => line.id === applyLineId))}
                         onClick={() =>
                           run({
                             ids: [item.id],
                             action: "category",
-                            categoryId,
+                            categoryId: categoryId || undefined,
+                            plannedBudgetItemId: applyChoices.some((line) => line.id === applyLineId)
+                              ? applyLineId
+                              : null,
                             saveRule: Boolean(ruleById[item.id]),
                           })
                         }

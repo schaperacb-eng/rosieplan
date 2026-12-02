@@ -13,6 +13,7 @@ import {
   normalizeMerchantKey,
   planPendingBudgetFollowUp,
   shouldWriteBudgetItem,
+  sumLinkedSpend,
   type AssignmentKind,
   type BankImportSnapshot,
   type LinkedBudgetItem,
@@ -34,6 +35,7 @@ type ImportRow = {
   review_status: string;
   ledger_disposition: string;
   category_id: string | null;
+  matched_budget_item_id: string | null;
   superseded_by_imported_transaction_id: string | null;
 };
 
@@ -60,6 +62,8 @@ function asImport(row: unknown): ImportRow | null {
     review_status: typeof record.review_status === "string" ? record.review_status : "unreviewed",
     ledger_disposition: typeof record.ledger_disposition === "string" ? record.ledger_disposition : "none",
     category_id: typeof record.category_id === "string" ? record.category_id : null,
+    matched_budget_item_id:
+      typeof record.matched_budget_item_id === "string" ? record.matched_budget_item_id : null,
     superseded_by_imported_transaction_id:
       typeof record.superseded_by_imported_transaction_id === "string"
         ? record.superseded_by_imported_transaction_id
@@ -71,7 +75,7 @@ async function loadImports(supabase: Client, userId: string, ids: string[]): Pro
   const { data, error } = await supabase
     .from("imported_transactions")
     .select(
-      "id, amount, transaction_date, merchant_name, original_description, provider_lifecycle, review_status, ledger_disposition, category_id, superseded_by_imported_transaction_id",
+      "id, amount, transaction_date, merchant_name, original_description, provider_lifecycle, review_status, ledger_disposition, category_id, matched_budget_item_id, superseded_by_imported_transaction_id",
     )
     .eq("user_id", userId)
     .in("id", ids);
@@ -115,6 +119,18 @@ async function deleteBankItems(supabase: Client, userId: string, importId: strin
     .eq("user_id", userId)
     .eq("imported_transaction_id", importId)
     .eq("source", "bank_import");
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+async function deleteCommitLinks(supabase: Client, userId: string, importId: string) {
+  const { error } = await supabase
+    .from("imported_transaction_ledger_links")
+    .delete()
+    .eq("user_id", userId)
+    .eq("imported_transaction_id", importId)
+    .eq("link_kind", "commit_single");
   if (error) {
     throw new Error(error.message);
   }
@@ -203,25 +219,85 @@ async function saveRule(
   return typeof data?.id === "string" ? data.id : null;
 }
 
+async function loadPlannedLine(supabase: Client, userId: string, lineId: string): Promise<PlannedBudgetLine> {
+  const { data, error } = await supabase
+    .from("budget_items")
+    .select("id, name, category, type, budget_amount, actual_amount, loan_id, budget_id, source")
+    .eq("id", lineId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error || !data) {
+    throw new Error("That planned line was not found.");
+  }
+  if (data.source === "bank_import") {
+    throw new Error("Pick a line you entered on the budget, not a bank row.");
+  }
+  const budget = await supabase
+    .from("budgets")
+    .select("month")
+    .eq("id", data.budget_id)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return {
+    id: data.id,
+    name: data.name,
+    category: data.category,
+    type: data.type,
+    budgetAmount: Number(data.budget_amount),
+    actualAmount: data.actual_amount == null ? null : Number(data.actual_amount),
+    loanId: data.loan_id,
+    month: budget.data?.month ?? "",
+  };
+}
+
 export async function assignCategories(
   supabase: Client,
   userId: string,
   ids: string[],
   category: CategoryChoice,
   saveForMerchant: boolean,
+  plannedBudgetItemId?: string | null,
 ): Promise<void> {
   const rows = await loadImports(supabase, userId, ids);
   if (rows.length === 0) {
     throw new Error("Those transactions were not found.");
   }
+  const planned = plannedBudgetItemId ? await loadPlannedLine(supabase, userId, plannedBudgetItemId) : null;
+  if (planned) {
+    const blocked = matchLineBlockReason(planned);
+    if (blocked) {
+      throw new Error(blocked);
+    }
+  }
   for (const row of rows) {
     if (row.superseded_by_imported_transaction_id || row.provider_lifecycle === "removed") {
       continue;
     }
+    if (planned && row.matched_budget_item_id) {
+      throw new Error(
+        "That charge already replaced a planned line. Ignore it and assign it again if you want it to add instead.",
+      );
+    }
+    if (planned && monthKeyFromTransactionDate(row.transaction_date) !== planned.month) {
+      throw new Error("That planned line is for a different month than this charge.");
+    }
     const ruleKind = budgetItemTypeFor(row.amount, category.categoryType);
     const ruleId = saveForMerchant ? await saveRule(supabase, userId, row, ruleKind, category) : null;
+    await deleteCommitLinks(supabase, userId, row.id);
     const countsNow = shouldWriteBudgetItem(row.provider_lifecycle);
-    if (countsNow) {
+    if (planned) {
+      await deleteBankItems(supabase, userId, row.id);
+      const link = await supabase.from("imported_transaction_ledger_links").insert({
+        user_id: userId,
+        imported_transaction_id: row.id,
+        budget_item_id: planned.id,
+        link_kind: "commit_single",
+        created_by_user_id: userId,
+      });
+      if (link.error) {
+        throw new Error(link.error.message);
+      }
+    } else if (countsNow) {
       await writeBankItem(supabase, userId, row, category);
     } else {
       await deleteBankItems(supabase, userId, row.id);
@@ -263,6 +339,7 @@ export async function markDisposition(
     if (row.superseded_by_imported_transaction_id || row.provider_lifecycle === "removed") {
       continue;
     }
+    await deleteCommitLinks(supabase, userId, row.id);
     await deleteBankItems(supabase, userId, row.id);
     const ruleId = saveForMerchant ? await saveRule(supabase, userId, row, kind, null) : null;
     const { error } = await supabase
@@ -312,6 +389,7 @@ export async function matchBudgetLine(
   if (!decision.ok) {
     throw new Error(decision.error);
   }
+  await deleteCommitLinks(supabase, userId, row.id);
   await deleteBankItems(supabase, userId, row.id);
   if (decision.nextActual != null) {
     const { error } = await supabase
@@ -528,6 +606,7 @@ function asBudgetType(value: unknown): "income" | "expense" {
  * amounts, and delete rows whose pending charge never posted.
  */
 export async function settlePendingBudgetItems(supabase: Client, userId: string): Promise<void> {
+  await retargetAppliedLinks(supabase, userId);
   const itemsResult = await supabase
     .from("budget_items")
     .select("id, imported_transaction_id, type, actual_amount, transaction_date, budget_id")
@@ -723,6 +802,168 @@ export async function settlePendingBudgetItems(supabase: Client, userId: string)
       throw new Error(error.message);
     }
   }
+}
+
+async function retargetAppliedLinks(supabase: Client, userId: string) {
+  const linksResult = await supabase
+    .from("imported_transaction_ledger_links")
+    .select("id, imported_transaction_id, budget_item_id, link_kind")
+    .eq("user_id", userId)
+    .eq("link_kind", "commit_single");
+  if (linksResult.error) {
+    if (/schema cache|does not exist/i.test(linksResult.error.message)) {
+      return;
+    }
+    throw new Error(linksResult.error.message);
+  }
+  const links = (linksResult.data ?? []) as Array<{
+    id: string;
+    imported_transaction_id: string;
+    budget_item_id: string;
+    link_kind: string;
+  }>;
+  if (links.length === 0) {
+    return;
+  }
+  const importIds = [...new Set(links.map((link) => link.imported_transaction_id))];
+  const importsResult = await supabase
+    .from("imported_transactions")
+    .select("id, provider_lifecycle, removal_reason, superseded_by_imported_transaction_id")
+    .eq("user_id", userId)
+    .in("id", importIds);
+  if (importsResult.error) {
+    throw new Error(importsResult.error.message);
+  }
+  const importsById = new Map(
+    (importsResult.data ?? []).flatMap((row) => {
+      const record = row as {
+        id?: string;
+        provider_lifecycle?: string;
+        removal_reason?: string | null;
+        superseded_by_imported_transaction_id?: string | null;
+      };
+      return record.id
+        ? [[record.id, record] as const]
+        : [];
+    }),
+  );
+  for (const link of links) {
+    const row = importsById.get(link.imported_transaction_id);
+    if (!row) {
+      continue;
+    }
+    const supersededBy = row.superseded_by_imported_transaction_id ?? null;
+    if (row.provider_lifecycle === "removed" && row.removal_reason !== "superseded_by_posted") {
+      const deleted = await supabase
+        .from("imported_transaction_ledger_links")
+        .delete()
+        .eq("id", link.id)
+        .eq("user_id", userId);
+      if (deleted.error) {
+        throw new Error(deleted.error.message);
+      }
+      continue;
+    }
+    if (!supersededBy) {
+      continue;
+    }
+    const duplicate = links.find(
+      (other) =>
+        other.id !== link.id &&
+        other.imported_transaction_id === supersededBy &&
+        other.budget_item_id === link.budget_item_id &&
+        other.link_kind === link.link_kind,
+    );
+    if (duplicate) {
+      const deleted = await supabase
+        .from("imported_transaction_ledger_links")
+        .delete()
+        .eq("id", link.id)
+        .eq("user_id", userId);
+      if (deleted.error) {
+        throw new Error(deleted.error.message);
+      }
+      continue;
+    }
+    const moved = await supabase
+      .from("imported_transaction_ledger_links")
+      .update({ imported_transaction_id: supersededBy })
+      .eq("id", link.id)
+      .eq("user_id", userId);
+    if (moved.error) {
+      throw new Error(moved.error.message);
+    }
+    link.imported_transaction_id = supersededBy;
+  }
+}
+
+export async function loadLinkedSpendForItems(
+  supabase: Client,
+  userId: string,
+  items: Array<{ id: string; type: string; source?: string | null }>,
+): Promise<Record<string, number>> {
+  const targets = items.filter((item) => item.source !== "bank_import");
+  if (targets.length === 0) {
+    return {};
+  }
+  const linksResult = await supabase
+    .from("imported_transaction_ledger_links")
+    .select("budget_item_id, imported_transaction_id")
+    .eq("user_id", userId)
+    .eq("link_kind", "commit_single")
+    .in(
+      "budget_item_id",
+      targets.map((item) => item.id),
+    );
+  if (linksResult.error) {
+    if (/schema cache|does not exist/i.test(linksResult.error.message)) {
+      return {};
+    }
+    throw new Error(linksResult.error.message);
+  }
+  const links = (linksResult.data ?? []).flatMap((row) => {
+    const record = row as { budget_item_id?: string; imported_transaction_id?: string };
+    if (!record.budget_item_id || !record.imported_transaction_id) {
+      return [];
+    }
+    return [{ budgetItemId: record.budget_item_id, importId: record.imported_transaction_id }];
+  });
+  if (links.length === 0) {
+    return {};
+  }
+  const importsResult = await supabase
+    .from("imported_transactions")
+    .select("id, amount, provider_lifecycle, superseded_by_imported_transaction_id")
+    .eq("user_id", userId)
+    .in("id", [...new Set(links.map((link) => link.importId))]);
+  if (importsResult.error) {
+    throw new Error(importsResult.error.message);
+  }
+  const imports = (importsResult.data ?? []).flatMap((row) => {
+    const record = row as {
+      id?: string;
+      amount?: number | string;
+      provider_lifecycle?: string;
+      superseded_by_imported_transaction_id?: string | null;
+    };
+    const amount = Number(record.amount);
+    if (!record.id || !Number.isFinite(amount)) {
+      return [];
+    }
+    return [
+      {
+        id: record.id,
+        amount,
+        providerLifecycle: record.provider_lifecycle ?? "posted",
+        supersededById: record.superseded_by_imported_transaction_id ?? null,
+      },
+    ];
+  });
+  return sumLinkedSpend(
+    targets.map((item) => ({ id: item.id, type: item.type, source: item.source ?? "manual" })),
+    links,
+    imports,
+  );
 }
 
 export async function loadManualActuals(

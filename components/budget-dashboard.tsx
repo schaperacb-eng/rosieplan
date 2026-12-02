@@ -9,6 +9,7 @@ import {
   updateBeginningBalance,
   updateBudgetItem,
 } from "@/app/dashboard/actions";
+import { overlayLinkedSpend } from "@/lib/plaid/review";
 import {
   buildCategorySummary,
   buildLedger,
@@ -101,6 +102,7 @@ type BudgetDashboardProps = {
   activeLoans: Loan[];
   userEmail: string;
   pendingItemIds?: string[];
+  linkedSpendByItemId?: Record<string, number>;
 };
 
 export default function BudgetDashboard({
@@ -112,6 +114,7 @@ export default function BudgetDashboard({
   activeLoans,
   userEmail,
   pendingItemIds = [],
+  linkedSpendByItemId = {},
 }: BudgetDashboardProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -153,14 +156,22 @@ export default function BudgetDashboard({
 
   const nextMonthKey = shiftMonthKey(monthKey, 1);
 
+  const displayItems = useMemo(
+    () =>
+      localItems.map((item) =>
+        overlayLinkedSpend(item, Object.hasOwn(linkedSpendByItemId, item.id) ? linkedSpendByItemId[item.id] : undefined),
+      ),
+    [localItems, linkedSpendByItemId],
+  );
+
   const { rows, summary } = useMemo(
-    () => buildLedger(localBeginningBalance, localItems),
-    [localBeginningBalance, localItems],
+    () => buildLedger(localBeginningBalance, displayItems),
+    [localBeginningBalance, displayItems],
   );
 
   const categorySummary = useMemo(
-    () => buildCategorySummary(localItems),
-    [localItems],
+    () => buildCategorySummary(displayItems),
+    [displayItems],
   );
 
   const runAction = (
@@ -346,6 +357,8 @@ export default function BudgetDashboard({
             activeLoans={activeLoans}
             isPending={isPending}
             pendingItemIds={pendingBudgetItemIds}
+            linkedSpendByItemId={linkedSpendByItemId}
+            storedItems={localItems}
             editingItemId={editingItemId}
             onCategoryCreated={handleCategoryCreated}
             onToggleCleared={handleToggleCleared}
@@ -559,6 +572,8 @@ function LedgerSection({
   activeLoans,
   isPending,
   pendingItemIds,
+  linkedSpendByItemId,
+  storedItems,
   editingItemId,
   onCategoryCreated,
   onToggleCleared,
@@ -577,6 +592,8 @@ function LedgerSection({
   activeLoans: Loan[];
   isPending: boolean;
   pendingItemIds: ReadonlySet<string>;
+  linkedSpendByItemId: Record<string, number>;
+  storedItems: BudgetItem[];
   editingItemId: string | null;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
@@ -618,6 +635,8 @@ function LedgerSection({
           activeLoans={activeLoans}
           isPending={isPending}
           pendingItemIds={pendingItemIds}
+          linkedSpendByItemId={linkedSpendByItemId}
+          storedItems={storedItems}
           editingItemId={editingItemId}
           onCategoryCreated={onCategoryCreated}
           onToggleCleared={onToggleCleared}
@@ -644,6 +663,8 @@ function LedgerTable({
   activeLoans,
   isPending,
   pendingItemIds,
+  linkedSpendByItemId,
+  storedItems,
   editingItemId,
   onCategoryCreated,
   onToggleCleared,
@@ -659,6 +680,8 @@ function LedgerTable({
   activeLoans: Loan[];
   isPending: boolean;
   pendingItemIds: ReadonlySet<string>;
+  linkedSpendByItemId: Record<string, number>;
+  storedItems: BudgetItem[];
   editingItemId: string | null;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
@@ -722,6 +745,8 @@ function LedgerTable({
                 isEditing={editingItemId === row.item.id}
                 isPending={isPending}
                 bankPending={pendingItemIds.has(row.item.id)}
+                storedActual={storedItems.find((item) => item.id === row.item.id)?.actual_amount ?? null}
+                includesBankCharges={Object.hasOwn(linkedSpendByItemId, row.item.id)}
                 onCategoryCreated={onCategoryCreated}
                 onToggleCleared={onToggleCleared}
                 onStartEdit={() => onStartEdit(row.item.id)}
@@ -746,6 +771,8 @@ function LedgerTableRow({
   isEditing,
   isPending,
   bankPending,
+  storedActual,
+  includesBankCharges,
   onCategoryCreated,
   onToggleCleared,
   onStartEdit,
@@ -761,6 +788,8 @@ function LedgerTableRow({
   isEditing: boolean;
   isPending: boolean;
   bankPending: boolean;
+  storedActual: number | null;
+  includesBankCharges: boolean;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
   onStartEdit: () => void;
@@ -776,9 +805,7 @@ function LedgerTableRow({
     category: item.category,
     budgetAmount: String(item.budget_amount),
     actualAmount:
-      item.actual_amount !== null && item.actual_amount !== undefined
-        ? String(item.actual_amount)
-        : "",
+      storedActual !== null && storedActual !== undefined ? String(storedActual) : "",
     type: item.type,
     cleared: item.paid,
     transactionDate: normalizeTransactionDate(item.transaction_date),
@@ -833,6 +860,12 @@ function LedgerTableRow({
               });
             }}
           >
+            {includesBankCharges ? (
+              <p className="mb-3 text-sm text-sage-600">
+                Bank charges are added on top of the amount you type here. Leave it blank to count only the
+                bank charges.
+              </p>
+            ) : null}
             <ItemFormFields
               idPrefix={`edit-${item.id}`}
               form={form}
@@ -896,6 +929,9 @@ function LedgerTableRow({
         {item.actual_amount !== null && item.actual_amount !== undefined
           ? formatCurrency(Number(item.actual_amount))
           : "—"}
+        {includesBankCharges ? (
+          <p className="text-xs font-normal text-sage-500">Includes bank charges</p>
+        ) : null}
       </td>
       <td
         className={`border-b border-sage-100 px-3 py-3 text-right font-medium ${

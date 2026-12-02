@@ -5,6 +5,7 @@ import type { Budget, BudgetItem } from "@/lib/types/budget";
 import type { Category } from "@/lib/types/category";
 import type { Loan } from "@/lib/types/loan";
 import type { SavingsAccount } from "@/lib/types/savings";
+import { loadLinkedSpendForItems } from "@/lib/plaid/commit-review";
 import { requireUser } from "@/lib/supabase/auth";
 
 type DashboardPageProps = {
@@ -136,6 +137,15 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       activeLoans={activeLoans}
       userEmail={email}
       pendingItemIds={pendingItemIds}
+      linkedSpendByItemId={await loadLinkedSpendForItems(
+        supabase,
+        user.id,
+        (items as Array<BudgetItem & { source?: string | null }>).map((item) => ({
+          id: item.id,
+          type: item.type,
+          source: item.source ?? null,
+        })),
+      )}
     />
   );
 }

@@ -226,6 +226,130 @@ export function getProjectedDelta(item: BudgetItem): number {
   return getCheckingLedgerDelta(item, getProjectedEffectiveAmount(item));
 }
 
+export function normalizeCategoryIdentity(category: string): string {
+  return category.trim() || "Uncategorized";
+}
+
+export type LedgerProjectionGroupKey = string;
+
+/** Income and expense ledger rows aggregate projected amounts by category name. */
+export function getLedgerProjectionGroupKey(
+  item: BudgetItem,
+): LedgerProjectionGroupKey | null {
+  if (isSavingsTransfer(item)) {
+    return null;
+  }
+
+  const category = normalizeCategoryIdentity(item.category);
+
+  if (item.type === "income") {
+    return `income:${category}`;
+  }
+
+  if (isExpenseType(item.type)) {
+    return `expense:${category}`;
+  }
+
+  return null;
+}
+
+export function computeCategoryProjectionTarget(
+  totalBudgeted: number,
+  totalActual: number,
+): number {
+  return Math.max(totalBudgeted, totalActual);
+}
+
+export function buildCategoryProjectionTargets(
+  items: BudgetItem[],
+): Map<LedgerProjectionGroupKey, number> {
+  const budgeted = new Map<LedgerProjectionGroupKey, number>();
+  const actual = new Map<LedgerProjectionGroupKey, number>();
+
+  for (const item of items) {
+    const key = getLedgerProjectionGroupKey(item);
+    if (!key) {
+      continue;
+    }
+
+    budgeted.set(key, (budgeted.get(key) ?? 0) + Number(item.budget_amount));
+
+    if (item.actual_amount !== null && item.actual_amount !== undefined) {
+      actual.set(key, (actual.get(key) ?? 0) + Number(item.actual_amount));
+    }
+  }
+
+  const keys = new Set([...budgeted.keys(), ...actual.keys()]);
+  const targets = new Map<LedgerProjectionGroupKey, number>();
+
+  for (const key of keys) {
+    targets.set(
+      key,
+      computeCategoryProjectionTarget(budgeted.get(key) ?? 0, actual.get(key) ?? 0),
+    );
+  }
+
+  return targets;
+}
+
+export function getRowProjectionCandidateAmount(item: BudgetItem): number {
+  const budget = Number(item.budget_amount);
+  const actual =
+    item.actual_amount !== null && item.actual_amount !== undefined
+      ? Number(item.actual_amount)
+      : 0;
+
+  return Math.max(budget, actual);
+}
+
+function getRowProjectionClaimAmount(item: BudgetItem): number {
+  return getRowProjectionCandidateAmount(item);
+}
+
+/**
+ * Applies category-level max(budget, actual) projection across rows in sort order
+ * without double-counting budget and actual lines in the same category.
+ */
+export function getProjectedDeltaWithCategoryTargets(
+  item: BudgetItem,
+  targets: Map<LedgerProjectionGroupKey, number>,
+  appliedByGroup: Map<LedgerProjectionGroupKey, number>,
+  isLastRowInCategoryGroup = false,
+): number {
+  const key = getLedgerProjectionGroupKey(item);
+  if (!key) {
+    return getProjectedDelta(item);
+  }
+
+  const target = targets.get(key) ?? 0;
+  const applied = appliedByGroup.get(key) ?? 0;
+  const remaining = Math.max(0, target - applied);
+
+  if (remaining <= 0) {
+    return 0;
+  }
+
+  let claim: number;
+  if (isLastRowInCategoryGroup) {
+    claim = remaining;
+  } else {
+    const candidate = getRowProjectionClaimAmount(item);
+    claim = Math.min(candidate, remaining);
+  }
+
+  appliedByGroup.set(key, applied + claim);
+
+  return getCheckingLedgerDelta(item, claim);
+}
+
+/** Unspent category budget still reserved against the checking ledger (expenses). */
+export function getCategoryExpenseReservedAmount(
+  totalBudgeted: number,
+  totalActual: number,
+): number {
+  return Math.max(0, totalBudgeted - totalActual);
+}
+
 export function getEffectiveActualAmount(item: BudgetItem): number {
   if (item.actual_amount !== null && item.actual_amount !== undefined) {
     return Number(item.actual_amount);
@@ -311,12 +435,11 @@ export function buildLedger(
   const sortedItems = sortItemsByTransactionDate(items);
   const highlightRowId = findHighlightRowId(sortedItems);
 
-  let projectedRunningBalance = beginningBalance;
   let originalBudgetRunningBalance = beginningBalance;
   let actualRunningBalance = beginningBalance;
+  let lastClearedBankBalance = beginningBalance;
 
   const rows: LedgerRow[] = sortedItems.map((item) => {
-    projectedRunningBalance += getProjectedDelta(item);
     originalBudgetRunningBalance += getCheckingLedgerDelta(
       item,
       Number(item.budget_amount),
@@ -324,6 +447,7 @@ export function buildLedger(
 
     if (item.paid) {
       actualRunningBalance += getActualDelta(item);
+      lastClearedBankBalance = actualRunningBalance;
     }
 
     const { difference, isFavorable } = calculateDifference(item);
@@ -332,8 +456,8 @@ export function buildLedger(
       item,
       difference,
       isFavorable,
-      projectedRunningBalance,
-      actualRunningBalance,
+      projectedRunningBalance: lastClearedBankBalance,
+      actualRunningBalance: lastClearedBankBalance,
       isHighlighted: item.id === highlightRowId,
     };
   });
@@ -352,7 +476,7 @@ export function buildLedger(
     .filter((item) => isExpenseType(item.type) && item.actual_amount !== null)
     .reduce((sum, item) => sum + Number(item.actual_amount), 0);
 
-  const projectedEndingBalance = projectedRunningBalance;
+  const projectedEndingBalance = actualRunningBalance;
   const originalBudgetEndingBalance = originalBudgetRunningBalance;
   const currentActualBalance = actualRunningBalance;
 

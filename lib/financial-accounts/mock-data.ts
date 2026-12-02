@@ -1,0 +1,48 @@
+import type { MockFinancialAccount } from "@/lib/types/financial-account-ui";
+
+export const initialMockFinancialAccounts: MockFinancialAccount[] = [
+  {
+    id: "fa-1",
+    nickname: "Everyday checking",
+    institution: "First National",
+    accountType: "checking",
+    currentBalance: 2847.32,
+    startingBalance: 2500,
+    connectionSource: "connected",
+    lastSyncedAt: "2026-08-04T14:22:00.000Z",
+    status: "active",
+  },
+  {
+    id: "fa-2",
+    nickname: "Emergency fund",
+    institution: "First National",
+    accountType: "savings",
+    currentBalance: 12500,
+    startingBalance: 10000,
+    connectionSource: "manual",
+    lastSyncedAt: null,
+    status: "active",
+  },
+  {
+    id: "fa-3",
+    nickname: "Rewards card",
+    institution: "River Bank",
+    accountType: "credit_card",
+    currentBalance: -1243.18,
+    startingBalance: 0,
+    connectionSource: "connected",
+    lastSyncedAt: "2026-08-04T06:00:00.000Z",
+    status: "active",
+  },
+  {
+    id: "fa-4",
+    nickname: "Wallet cash",
+    institution: "Manual",
+    accountType: "cash",
+    currentBalance: 85,
+    startingBalance: 100,
+    connectionSource: "manual",
+    lastSyncedAt: null,
+    status: "archived",
+  },
+];

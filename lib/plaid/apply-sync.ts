@@ -26,6 +26,7 @@ export type StoredSyncTransaction = {
   supersededById: string | null;
   reviewStatus: string;
   ledgerDisposition: string;
+  categoryId: string | null;
   needsReview: boolean;
   lastProviderModifiedAt: string | null;
   isNew: boolean;
@@ -110,12 +111,13 @@ export function applySyncPage(input: ApplySyncPageInput): {
         supersededById: null,
         reviewStatus: "unreviewed",
         ledgerDisposition: "none",
+        categoryId: null,
         needsReview: false,
         lastProviderModifiedAt: transaction.datetime,
         isNew: true,
       };
       remember(created);
-      linkPending(created, transaction.pendingTransactionId, amount);
+      linkPending(created, transaction.pendingTransactionId);
       counts.added += 1;
       return;
     }
@@ -140,19 +142,16 @@ export function applySyncPage(input: ApplySyncPageInput): {
       needsReview:
         existing.needsReview ||
         (amountChanged && existing.ledgerDisposition !== "none"),
+      categoryId: existing.categoryId ?? null,
     };
     remember(updated);
-    linkPending(updated, transaction.pendingTransactionId, amount);
+    linkPending(updated, transaction.pendingTransactionId);
     if (fromModified || existing) {
       counts.modified += 1;
     }
   };
 
-  function linkPending(
-    posted: StoredSyncTransaction,
-    pendingTransactionId: string | null,
-    postedAmount: number,
-  ) {
+  function linkPending(posted: StoredSyncTransaction, pendingTransactionId: string | null) {
     if (!pendingTransactionId || posted.providerLifecycle === "pending") {
       return;
     }
@@ -166,12 +165,10 @@ export function applySyncPage(input: ApplySyncPageInput): {
       remember(posted);
       return;
     }
-    const amountUnchanged = pending.amount === postedAmount;
-    if (amountUnchanged && pending.reviewStatus !== "unreviewed" && posted.reviewStatus === "unreviewed") {
+    if (pending.reviewStatus !== "unreviewed" && posted.reviewStatus === "unreviewed") {
       posted.reviewStatus = pending.reviewStatus;
-    }
-    if (pending.ledgerDisposition !== "none") {
-      posted.needsReview = true;
+      posted.categoryId = pending.categoryId ?? null;
+      posted.ledgerDisposition = pending.ledgerDisposition;
     }
     pending.supersededById = posted.id;
     pending.providerLifecycle = "removed";

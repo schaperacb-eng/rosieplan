@@ -1,12 +1,15 @@
 import DashboardNav, { DashboardMobileNav } from "@/components/dashboard-nav";
 import LogoutButton from "@/components/logout-button";
+import { loadUnreviewedCount } from "@/lib/plaid/review-count";
 import Link from "next/link";
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const reviewCount = await loadUnreviewedCount();
+
   return (
     <div className="flex min-h-full flex-col bg-cream">
       <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js" async />
@@ -19,12 +22,12 @@ export default function DashboardLayout({
             >
               Rosie<span className="text-rosie-500">Plan</span>
             </Link>
-            <DashboardNav />
+            <DashboardNav reviewCount={reviewCount} />
           </div>
           <LogoutButton />
         </nav>
         <div className="mx-auto max-w-6xl px-4 pb-3 sm:hidden sm:px-6 lg:px-8">
-          <DashboardMobileNav />
+          <DashboardMobileNav reviewCount={reviewCount} />
         </div>
       </header>
 

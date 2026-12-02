@@ -3,6 +3,7 @@ import "server-only";
 import type { SyncAccount, StoredSyncTransaction } from "@/lib/plaid/apply-sync";
 import { describePlaidFailure, PlaidConnectError } from "@/lib/plaid/errors";
 import type { PlaidGateway } from "@/lib/plaid/types";
+import { applySavedRulesAndCommit, settlePendingBudgetItems } from "@/lib/plaid/commit-review";
 import { runTransactionSync } from "@/lib/plaid/sync-loop";
 import {
   balancesForAccounts,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/plaid/sync-store";
 import type { PlaidConnectionStatus } from "@/lib/types/financial-account";
 import type { AccountKind } from "@/lib/types/financial-account";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type SyncSummary = {
   ok: boolean;
@@ -26,7 +28,7 @@ export type SyncSummary = {
 const ITEM_COLUMNS = "id, transactions_cursor, connection_status";
 const ACCOUNT_COLUMNS = "id, plaid_account_id, account_kind";
 const TRANSACTION_COLUMNS =
-  "id, financial_account_id, external_transaction_id, amount, iso_currency_code, transaction_date, authorized_date, merchant_name, original_description, provider_lifecycle, removal_reason, provider_personal_finance_category, provider_pending_transaction_id, supersedes_imported_transaction_id, superseded_by_imported_transaction_id, review_status, ledger_disposition, needs_review, last_provider_modified_at";
+  "id, financial_account_id, external_transaction_id, amount, iso_currency_code, transaction_date, authorized_date, merchant_name, original_description, provider_lifecycle, removal_reason, provider_personal_finance_category, provider_pending_transaction_id, supersedes_imported_transaction_id, superseded_by_imported_transaction_id, review_status, ledger_disposition, category_id, needs_review, last_provider_modified_at";
 
 function asAccountKind(value: string): AccountKind {
   if (
@@ -95,6 +97,7 @@ function asTransactions(data: unknown): StoredSyncTransaction[] {
         reviewStatus: typeof record.review_status === "string" ? record.review_status : "unreviewed",
         ledgerDisposition:
           typeof record.ledger_disposition === "string" ? record.ledger_disposition : "none",
+        categoryId: typeof record.category_id === "string" ? record.category_id : null,
         needsReview: Boolean(record.needs_review),
         lastProviderModifiedAt:
           typeof record.last_provider_modified_at === "string" ? record.last_provider_modified_at : null,
@@ -241,6 +244,13 @@ export async function syncPlaidItem(input: {
       };
     }
 
+    await settlePendingBudgetItems(input.supabase as unknown as SupabaseClient, input.userId);
+    await applySavedRulesAndCommit(
+      input.supabase as unknown as SupabaseClient,
+      input.userId,
+    ).catch(() => {
+      // Review tables may not be applied yet. The transactions themselves are already saved.
+    });
     await saveConnectionSyncStatus(input.supabase, input.itemRowId, input.userId, {
       connectionStatus: "active",
       lastSyncError: null,

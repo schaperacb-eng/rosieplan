@@ -138,7 +138,7 @@ export default function PrintSummaryDashboard({
                   Additional detail for connected debt payments this month. Budget
                   expenses still include the full payment amount.
                 </p>
-                <div className="print-category-table mt-4 overflow-x-auto">
+                <div className="print-category-table mt-4 max-w-full overflow-x-auto">
                   <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                     <thead className="print-category-table-head text-sage-600">
                       <tr>
@@ -246,7 +246,7 @@ function CategoryTable({
   totals: PrintExpenseCategoryRow;
 }) {
   return (
-    <div className="print-category-table mt-4 overflow-x-auto">
+    <div className="print-category-table mt-4 max-w-full overflow-x-auto">
       <table className="w-full min-w-[640px] border-collapse text-left text-sm">
         <thead className="print-category-table-head text-sage-600">
           <tr>

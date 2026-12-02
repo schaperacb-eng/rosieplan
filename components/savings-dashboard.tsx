@@ -261,7 +261,7 @@ function AccountSection({
             No transfers recorded for this account yet.
           </p>
         ) : (
-          <div className="mt-4 max-h-[min(50vh,28rem)] overflow-auto">
+          <div className="mt-4 max-h-[min(50vh,28rem)] max-w-full overflow-auto">
             <table className="min-w-[760px] w-full border-separate border-spacing-0 text-left text-sm">
               <thead className="text-sage-600">
                 <tr>

@@ -240,7 +240,7 @@ export default function DebtDetailsDashboard({
             create payment history automatically.
           </p>
         ) : (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 max-w-full overflow-x-auto">
             <table className="min-w-[960px] w-full text-left text-sm">
               <thead className="text-sage-600">
                 <tr>
@@ -317,7 +317,7 @@ export default function DebtDetailsDashboard({
           </span>
         </button>
         {showPayoffProjection && (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 max-w-full overflow-x-auto">
             <p className="mb-3 text-sm text-sage-600">
               This forward-looking estimate starts from the current balance and projects
               remaining payments from {formatLoanDate(balanceAsOfDate)}.
@@ -346,7 +346,7 @@ export default function DebtDetailsDashboard({
           </span>
         </button>
         {showHistoricalAmortization && (
-          <div className="mt-4 overflow-x-auto">
+          <div className="mt-4 max-w-full overflow-x-auto">
             <p className="mb-3 text-sm text-sage-600">
               This schedule starts at the original balance on the first payment date.
               Unless RosiePlan contains the full payment history, it does not reflect

@@ -1,5 +1,6 @@
 "use client";
 
+import { getPostLoginPath, prefersMobileHome } from "@/lib/navigation/routes";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -29,7 +30,7 @@ export default function LoginForm() {
       return;
     }
 
-    router.push("/dashboard");
+    router.push(getPostLoginPath(prefersMobileHome()));
     router.refresh();
   };
 

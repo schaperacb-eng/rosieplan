@@ -107,7 +107,7 @@ export default function AssetsDashboard({
         </section>
       ) : (
         <section className="rounded-2xl border border-sage-100 bg-white shadow-sm">
-          <div className="overflow-x-auto">
+          <div className="max-w-full overflow-x-auto">
             <table className="min-w-[1080px] w-full text-left text-sm">
               <thead className="border-b border-sage-100 bg-cream/60 text-sage-600">
                 <tr>

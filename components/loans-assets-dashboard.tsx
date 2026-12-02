@@ -265,7 +265,7 @@ function AssetsSection({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="max-w-full overflow-x-auto">
           <table className="min-w-[900px] w-full text-left text-sm">
             <thead className="border-b border-sage-100 bg-cream/60 text-sage-600">
               <tr>
@@ -368,7 +368,7 @@ function LoansSection({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="max-w-full overflow-x-auto">
           <table className="min-w-[1100px] w-full text-left text-sm">
             <thead className="border-b border-sage-100 bg-cream/60 text-sage-600">
               <tr>

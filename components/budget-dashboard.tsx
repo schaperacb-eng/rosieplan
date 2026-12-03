@@ -9,9 +9,9 @@ import {
   updateBeginningBalance,
   updateBudgetItem,
 } from "@/app/dashboard/actions";
+import { overlayLinkedSpend } from "@/lib/plaid/review";
 import {
   buildCategorySummary,
-  buildLedger,
   formatCurrency,
   formatMonthLabel,
   formatTransactionDate,
@@ -19,6 +19,19 @@ import {
   parseBudgetAmountInput,
   shiftMonthKey,
 } from "@/lib/budget/utils";
+import { applySpendingPlanReservations } from "@/lib/budget/spending-plan-ledger-reservations";
+import type { ForecastRegisterResult } from "@/lib/budget/forecast-register";
+import type { CategoryReserveAuditRow } from "@/lib/budget/forecast-register";
+import {
+  findCategoryPlanningBudgetItemId,
+  resolveCategoryReserveForLine,
+} from "@/lib/budget/forecast-register-interactions";
+import ForecastCategoryReserveDialog from "@/components/forecast-category-reserve-dialog";
+import ForecastRegisterLineActions, {
+  forecastLineRowIsInteractive,
+} from "@/components/forecast-register-line-actions";
+import { getPrimaryActivePlanForPace } from "@/lib/spending-plan/budget-ledger";
+import { useSpendingPlan } from "@/lib/spending-plan/spending-plan-context";
 import LedgerCategorySummary from "@/components/ledger-category-summary";
 import AddBudgetRowCard, { ItemFormFields } from "@/components/add-budget-row-card";
 import {
@@ -100,6 +113,8 @@ type BudgetDashboardProps = {
   savingsAccounts: SavingsAccount[];
   activeLoans: Loan[];
   userEmail: string;
+  pendingItemIds?: string[];
+  linkedSpendByItemId?: Record<string, number>;
 };
 
 export default function BudgetDashboard({
@@ -110,8 +125,13 @@ export default function BudgetDashboard({
   savingsAccounts,
   activeLoans,
   userEmail,
+  pendingItemIds = [],
+  linkedSpendByItemId = {},
 }: BudgetDashboardProps) {
   const router = useRouter();
+  const { plans, selectedPlan } = useSpendingPlan();
+  const activeSpendingPlan =
+    selectedPlan ?? getPrimaryActivePlanForPace(plans);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [copySuccess, setCopySuccess] = useState<{
@@ -132,6 +152,7 @@ export default function BudgetDashboard({
   const [previousCategories, setPreviousCategories] = useState(categories);
   const [previousServerBeginningBalance, setPreviousServerBeginningBalance] =
     useState(serverBeginningBalance);
+  const pendingBudgetItemIds = useMemo(() => new Set(pendingItemIds), [pendingItemIds]);
 
   if (items !== previousItems) {
     setPreviousItems(items);
@@ -150,14 +171,32 @@ export default function BudgetDashboard({
 
   const nextMonthKey = shiftMonthKey(monthKey, 1);
 
-  const { rows, summary } = useMemo(
-    () => buildLedger(localBeginningBalance, localItems),
-    [localBeginningBalance, localItems],
+  const displayItems = useMemo(
+    () =>
+      localItems.map((item) =>
+        overlayLinkedSpend(
+          item,
+          Object.hasOwn(linkedSpendByItemId, item.id) ? linkedSpendByItemId[item.id] : undefined,
+        ),
+      ),
+    [localItems, linkedSpendByItemId],
+  );
+
+  const { rows, summary, forecastView } = useMemo(
+    () =>
+      applySpendingPlanReservations(
+        localBeginningBalance,
+        displayItems,
+        activeSpendingPlan,
+        undefined,
+        plans,
+      ),
+    [localBeginningBalance, displayItems, activeSpendingPlan, plans],
   );
 
   const categorySummary = useMemo(
-    () => buildCategorySummary(localItems),
-    [localItems],
+    () => buildCategorySummary(displayItems),
+    [displayItems],
   );
 
   const runAction = (
@@ -240,7 +279,7 @@ export default function BudgetDashboard({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-medium text-rosie-500">Monthly ledger</p>
@@ -254,6 +293,16 @@ export default function BudgetDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {budget ? (
+            <button
+              type="button"
+              onClick={handleCopyToNextMonth}
+              disabled={isPending}
+              className="rounded-full bg-rosie-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-rosie-600 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isPending ? "Copying..." : "Copy to Next Month"}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => goToMonth(shiftMonthKey(monthKey, -1))}
@@ -300,17 +349,6 @@ export default function BudgetDashboard({
         />
       ) : (
         <>
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={handleCopyToNextMonth}
-              disabled={isPending}
-              className="rounded-full bg-rosie-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-rosie-600 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isPending ? "Copying..." : "Copy to Next Month"}
-            </button>
-          </div>
-
           <BudgetMonthlySummaryGrid summary={summary} />
 
           <CompactBeginningBalanceControl
@@ -336,12 +374,17 @@ export default function BudgetDashboard({
             activeTab={activeLedgerTab}
             onTabChange={setActiveLedgerTab}
             rows={rows}
+            forecastView={forecastView}
+            forecastEndingBalance={summary.projectedEndingBalance}
             monthKey={monthKey}
             categorySummary={categorySummary}
             categories={localCategories}
             savingsAccounts={savingsAccounts}
             activeLoans={activeLoans}
             isPending={isPending}
+            pendingItemIds={pendingBudgetItemIds}
+            linkedSpendByItemId={linkedSpendByItemId}
+            storedItems={localItems}
             editingItemId={editingItemId}
             onCategoryCreated={handleCategoryCreated}
             onToggleCleared={handleToggleCleared}
@@ -522,7 +565,7 @@ function BudgetMonthlySummaryGrid({ summary }: { summary: LedgerSummary }) {
     { label: "Actual Expenses", value: summary.actualExpenses },
     { label: "Current Bank Balance", value: summary.currentActualBalance },
     {
-      label: "Budgeted Running Balance",
+      label: "Forecast Ending Balance",
       value: summary.projectedEndingBalance,
     },
   ];
@@ -548,12 +591,17 @@ function LedgerSection({
   activeTab,
   onTabChange,
   rows,
+  forecastView,
+  forecastEndingBalance,
   monthKey,
   categorySummary,
   categories,
   savingsAccounts,
   activeLoans,
   isPending,
+  pendingItemIds,
+  linkedSpendByItemId,
+  storedItems,
   editingItemId,
   onCategoryCreated,
   onToggleCleared,
@@ -565,12 +613,17 @@ function LedgerSection({
   activeTab: "ledger" | "category-summary";
   onTabChange: (tab: "ledger" | "category-summary") => void;
   rows: LedgerRow[];
+  forecastView: ForecastRegisterResult & { currentBankBalance: number };
+  forecastEndingBalance: number;
   monthKey: string;
   categorySummary: CategorySummary;
   categories: Category[];
   savingsAccounts: SavingsAccount[];
   activeLoans: Loan[];
   isPending: boolean;
+  pendingItemIds: ReadonlySet<string>;
+  linkedSpendByItemId: Record<string, number>;
+  storedItems: BudgetItem[];
   editingItemId: string | null;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
@@ -606,11 +659,16 @@ function LedgerSection({
       {activeTab === "ledger" ? (
         <LedgerTable
           rows={rows}
+          forecastView={forecastView}
+          forecastEndingBalance={forecastEndingBalance}
           monthKey={monthKey}
           categories={categories}
           savingsAccounts={savingsAccounts}
           activeLoans={activeLoans}
           isPending={isPending}
+          pendingItemIds={pendingItemIds}
+          linkedSpendByItemId={linkedSpendByItemId}
+          storedItems={storedItems}
           editingItemId={editingItemId}
           onCategoryCreated={onCategoryCreated}
           onToggleCleared={onToggleCleared}
@@ -631,11 +689,16 @@ function LedgerSection({
 
 function LedgerTable({
   rows,
+  forecastView,
+  forecastEndingBalance,
   monthKey,
   categories,
   savingsAccounts,
   activeLoans,
   isPending,
+  pendingItemIds,
+  linkedSpendByItemId,
+  storedItems,
   editingItemId,
   onCategoryCreated,
   onToggleCleared,
@@ -645,11 +708,16 @@ function LedgerTable({
   onDelete,
 }: {
   rows: LedgerRow[];
+  forecastView: ForecastRegisterResult & { currentBankBalance: number };
+  forecastEndingBalance: number;
   monthKey: string;
   categories: Category[];
   savingsAccounts: SavingsAccount[];
   activeLoans: Loan[];
   isPending: boolean;
+  pendingItemIds: ReadonlySet<string>;
+  linkedSpendByItemId: Record<string, number>;
+  storedItems: BudgetItem[];
   editingItemId: string | null;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
@@ -658,6 +726,30 @@ function LedgerTable({
   onSave: (itemId: string, formData: BudgetItemFormData) => void;
   onDelete: (itemId: string, itemName: string) => void;
 }) {
+  const storedActualById = useMemo(() => {
+    const amounts = new Map<string, number | null>();
+    for (const item of storedItems) {
+      amounts.set(item.id, item.actual_amount);
+    }
+    return amounts;
+  }, [storedItems]);
+  const storedPaidById = useMemo(() => {
+    const flags = new Map<string, boolean>();
+    for (const item of storedItems) {
+      flags.set(item.id, item.paid);
+    }
+    return flags;
+  }, [storedItems]);
+  const clearedRows = rows.filter((row) => row.item.paid);
+  const rowById = new Map(rows.map((row) => [row.item.id, row]));
+  const budgetItems = useMemo(() => rows.map((row) => row.item), [rows]);
+  const [categoryReserveDialog, setCategoryReserveDialog] =
+    useState<CategoryReserveAuditRow | null>(null);
+
+  const openEditForBudgetItem = (budgetItemId: string) => {
+    onStartEdit(budgetItemId);
+  };
+
   if (rows.length === 0) {
     return (
       <section className="rounded-2xl border border-dashed border-sage-200 bg-white p-8 text-center shadow-sm">
@@ -672,11 +764,20 @@ function LedgerTable({
   return (
     <section className="rounded-2xl border border-sage-100 bg-white shadow-sm">
       <div className="border-b border-sage-100 px-6 py-4">
-        <h2 className="text-lg font-semibold text-sage-700">Ledger</h2>
+        <h2 className="text-lg font-semibold text-sage-700">Register</h2>
+        <p className="mt-1 text-sm text-sage-600">
+          Cleared activity updates Current Bank Balance. Forecast lines start from today&apos;s bank
+          balance.
+        </p>
       </div>
       <div className="ledger-scroll max-h-[min(70vh,calc(100vh-13rem))] overflow-auto sm:max-h-[calc(100vh-14rem)]">
         <table className="min-w-[960px] w-full border-separate border-spacing-0 text-left text-sm">
           <thead className="text-sage-600">
+            <tr className="bg-sage-50/90">
+              <th colSpan={9} className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-sage-500">
+                A. Cleared activity
+              </th>
+            </tr>
             <tr>
               <th
                 className={`${ledgerHeaderCellClassName} ${ledgerFrozenHeaderDateClassName} text-left`}
@@ -693,36 +794,233 @@ function LedgerTable({
               <th className={`${ledgerHeaderCellClassName} text-right`}>Difference</th>
               <th className={`${ledgerHeaderCellClassName} text-center`}>Cleared</th>
               <th className={`${ledgerHeaderCellClassName} text-right`}>
-                Budgeted Running Balance
-              </th>
-              <th className={`${ledgerHeaderCellClassName} text-right`}>
                 Current Bank Balance
               </th>
+              <th className={`${ledgerHeaderCellClassName} text-right`}> </th>
               <th className={`${ledgerHeaderCellClassName} text-right`}>Actions</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, rowIndex) => (
-              <LedgerTableRow
-                key={`${row.item.id}-${editingItemId === row.item.id ? "edit" : "view"}`}
-                row={row}
-                rowIndex={rowIndex}
-                categories={categories}
-                savingsAccounts={savingsAccounts}
-                activeLoans={activeLoans}
-                isEditing={editingItemId === row.item.id}
-                isPending={isPending}
-                onCategoryCreated={onCategoryCreated}
-                onToggleCleared={onToggleCleared}
-                onStartEdit={() => onStartEdit(row.item.id)}
-                onCancelEdit={onCancelEdit}
-                onSave={(formData) => onSave(row.item.id, formData)}
-                onDelete={() => onDelete(row.item.id, row.item.name)}
-              />
-            ))}
+            {clearedRows.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="px-4 py-6 text-center text-sage-500">
+                  No cleared rows yet.
+                </td>
+              </tr>
+            ) : (
+              clearedRows.map((row, rowIndex) => (
+                <LedgerTableRow
+                  key={`${row.item.id}-${editingItemId === row.item.id ? "edit" : "view"}`}
+                  row={row}
+                  rowIndex={rowIndex}
+                  balanceColumn="bank"
+                  categories={categories}
+                  savingsAccounts={savingsAccounts}
+                  activeLoans={activeLoans}
+                  isEditing={editingItemId === row.item.id}
+                  isPending={isPending}
+                  bankPending={pendingItemIds.has(row.item.id)}
+                  storedActual={storedActualById.get(row.item.id) ?? null}
+                  storedPaid={storedPaidById.get(row.item.id) ?? false}
+                  includesBankCharges={Object.hasOwn(linkedSpendByItemId, row.item.id)}
+                  onCategoryCreated={onCategoryCreated}
+                  onToggleCleared={onToggleCleared}
+                  onStartEdit={() => onStartEdit(row.item.id)}
+                  onCancelEdit={onCancelEdit}
+                  onSave={(formData) => onSave(row.item.id, formData)}
+                  onDelete={() => onDelete(row.item.id, row.item.name)}
+                />
+              ))
+            )}
           </tbody>
+          <thead className="text-sage-600">
+            <tr className="bg-sage-50/90">
+              <th colSpan={9} className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-sage-500">
+                B. Forecast from today
+              </th>
+            </tr>
+            <tr>
+              <th className={`${ledgerHeaderCellClassName} text-left`}>Date</th>
+              <th className={`${ledgerHeaderCellClassName} text-left`}>Description</th>
+              <th className={`${ledgerHeaderCellClassName} text-right`} colSpan={3}>
+                Forecast change
+              </th>
+              <th className={`${ledgerHeaderCellClassName} text-center`}> </th>
+              <th className={`${ledgerHeaderCellClassName} text-right`}>
+                Forecast Running Balance
+              </th>
+              <th colSpan={2} />
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="bg-white text-sage-700">
+              <td className="border-b border-sage-100 px-3 py-2 text-sage-500">—</td>
+              <td className="border-b border-sage-100 px-3 py-2 font-medium">
+                Starting balance (current bank)
+              </td>
+              <td colSpan={4} className="border-b border-sage-100 px-3 py-2 text-right text-sage-500">
+                —
+              </td>
+              <td
+                className={`border-b border-sage-100 px-3 py-2 text-right font-semibold tabular-nums ${summaryValueClassName(forecastView.currentBankBalance)}`}
+              >
+                {formatCurrency(forecastView.currentBankBalance)}
+              </td>
+              <td colSpan={2} className="border-b border-sage-100" />
+            </tr>
+            {forecastView.forecastLines.map((line, lineIndex) => {
+              const budgetItemId = line.budgetItemId;
+              const sourceRow = budgetItemId ? rowById.get(budgetItemId) : undefined;
+              const isEditableReal =
+                line.interactionType === "real_item" && budgetItemId !== null && sourceRow;
+
+              if (isEditableReal && editingItemId === budgetItemId) {
+                return (
+                  <LedgerTableRow
+                    key={`forecast-edit-${line.id}`}
+                    row={sourceRow}
+                    rowIndex={clearedRows.length + lineIndex}
+                    balanceColumn="none"
+                    categories={categories}
+                    savingsAccounts={savingsAccounts}
+                    activeLoans={activeLoans}
+                    isEditing
+                    isPending={isPending}
+                    bankPending={pendingItemIds.has(budgetItemId!)}
+                    storedActual={storedActualById.get(budgetItemId!) ?? null}
+                    storedPaid={storedPaidById.get(budgetItemId!) ?? false}
+                    includesBankCharges={Object.hasOwn(linkedSpendByItemId, budgetItemId!)}
+                    onCategoryCreated={onCategoryCreated}
+                    onToggleCleared={onToggleCleared}
+                    onStartEdit={() => openEditForBudgetItem(budgetItemId!)}
+                    onCancelEdit={onCancelEdit}
+                    onSave={(formData) => onSave(budgetItemId!, formData)}
+                    onDelete={() => onDelete(budgetItemId!, sourceRow.item.name)}
+                  />
+                );
+              }
+
+              const readOnlyGenerated =
+                line.interactionType === "category_reserve" ||
+                line.interactionType === "spending_plan_reserve";
+              const rowInteractive = forecastLineRowIsInteractive(line);
+              const categoryPlanningItemId =
+                line.interactionType === "category_reserve"
+                  ? findCategoryPlanningBudgetItemId(budgetItems, line.category)
+                  : null;
+              const reserveAudit =
+                line.categoryReserve ??
+                resolveCategoryReserveForLine(line, forecastView.categoryReserveAudit);
+
+              return (
+                <tr
+                  key={line.id}
+                  className={`text-sage-700 ${
+                    readOnlyGenerated ? "bg-sage-50/60" : "bg-white"
+                  } ${rowInteractive ? "cursor-pointer hover:bg-sage-50/80" : ""}`}
+                  tabIndex={rowInteractive ? 0 : undefined}
+                  onClick={
+                    rowInteractive && budgetItemId
+                      ? () => openEditForBudgetItem(budgetItemId)
+                      : undefined
+                  }
+                  onKeyDown={
+                    rowInteractive && budgetItemId
+                      ? (event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            openEditForBudgetItem(budgetItemId);
+                          }
+                        }
+                      : undefined
+                  }
+                >
+                  <td className="border-b border-sage-100 px-3 py-2 whitespace-nowrap">
+                    {line.transactionDate ? formatTransactionDate(line.transactionDate) : "—"}
+                  </td>
+                  <td className="border-b border-sage-100 px-3 py-2 font-medium">
+                    {line.label}
+                    {readOnlyGenerated ? (
+                      <span className="ml-2 text-xs font-normal text-sage-500">(calculated)</span>
+                    ) : null}
+                    {line.cycleDateRangeLabel ? (
+                      <span className="mt-0.5 block text-xs font-normal text-sage-500">
+                        {line.cycleDateRangeLabel}
+                      </span>
+                    ) : null}
+                    {line.overBy !== null && line.overBy > 0 ? (
+                      <span className="ml-2 text-xs font-normal text-rosie-600">
+                        Over by {formatCurrency(line.overBy)}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td
+                    colSpan={4}
+                    className={`border-b border-sage-100 px-3 py-2 text-right tabular-nums font-medium ${
+                      line.forecastDelta > 0
+                        ? "text-sage-700"
+                        : line.forecastDelta < 0
+                          ? "text-rosie-600"
+                          : "text-sage-400"
+                    }`}
+                  >
+                    {line.forecastDelta === 0
+                      ? "—"
+                      : `${line.forecastDelta > 0 ? "+" : ""}${formatCurrency(line.forecastDelta)}`}
+                  </td>
+                  <td className="border-b border-sage-100 px-3 py-2" />
+                  <td
+                    className={`border-b border-sage-100 px-3 py-2 text-right font-semibold tabular-nums ${summaryValueClassName(line.forecastRunningBalance)}`}
+                  >
+                    {formatCurrency(line.forecastRunningBalance)}
+                  </td>
+                  <td colSpan={2} className="border-b border-sage-100 px-3 py-2">
+                    <ForecastRegisterLineActions
+                      line={line}
+                      isPending={isPending}
+                      categoryPlanningItemId={categoryPlanningItemId}
+                      onEditBudgetItem={openEditForBudgetItem}
+                      onViewCategoryBreakdown={() => {
+                        if (reserveAudit) {
+                          setCategoryReserveDialog(reserveAudit);
+                        }
+                      }}
+                      secondaryButtonClassName={secondaryButtonClassName}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot className="border-t border-sage-200 bg-sage-50/80 text-sm">
+            <tr>
+              <td
+                colSpan={6}
+                className="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-sage-600"
+              >
+                Forecast Ending Balance
+              </td>
+              <td
+                className={`px-4 py-2 text-right text-base font-bold tabular-nums ${summaryValueClassName(forecastEndingBalance)}`}
+              >
+                {formatCurrency(forecastEndingBalance)}
+              </td>
+              <td colSpan={2} />
+            </tr>
+          </tfoot>
         </table>
       </div>
+      <ForecastCategoryReserveDialog
+        audit={categoryReserveDialog}
+        onClose={() => setCategoryReserveDialog(null)}
+        onEditCategoryBudget={openEditForBudgetItem}
+        categoryPlanningItemId={
+          categoryReserveDialog
+            ? findCategoryPlanningBudgetItemId(budgetItems, categoryReserveDialog.category)
+            : null
+        }
+        secondaryButtonClassName={secondaryButtonClassName}
+      />
     </section>
   );
 }
@@ -730,11 +1028,16 @@ function LedgerTable({
 function LedgerTableRow({
   row,
   rowIndex,
+  balanceColumn = "both",
   categories,
   savingsAccounts,
   activeLoans,
   isEditing,
   isPending,
+  bankPending,
+  storedActual,
+  storedPaid,
+  includesBankCharges,
   onCategoryCreated,
   onToggleCleared,
   onStartEdit,
@@ -744,11 +1047,16 @@ function LedgerTableRow({
 }: {
   row: LedgerRow;
   rowIndex: number;
+  balanceColumn?: "bank" | "both" | "none";
   categories: Category[];
   savingsAccounts: SavingsAccount[];
   activeLoans: Loan[];
   isEditing: boolean;
   isPending: boolean;
+  bankPending: boolean;
+  storedActual: number | null;
+  storedPaid: boolean;
+  includesBankCharges: boolean;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
   onStartEdit: () => void;
@@ -764,11 +1072,9 @@ function LedgerTableRow({
     category: item.category,
     budgetAmount: String(item.budget_amount),
     actualAmount:
-      item.actual_amount !== null && item.actual_amount !== undefined
-        ? String(item.actual_amount)
-        : "",
+      storedActual !== null && storedActual !== undefined ? String(storedActual) : "",
     type: item.type,
-    cleared: item.paid,
+    cleared: storedPaid,
     transactionDate: normalizeTransactionDate(item.transaction_date),
     savingsAccountId: item.savings_account_id ?? "",
     savingsDirection:
@@ -821,6 +1127,12 @@ function LedgerTableRow({
               });
             }}
           >
+            {includesBankCharges ? (
+              <p className="mb-3 text-sm text-sage-600">
+                Bank charges are added on top of the amount you type here. Leave it blank to count only the
+                bank charges.
+              </p>
+            ) : null}
             <ItemFormFields
               idPrefix={`edit-${item.id}`}
               form={form}
@@ -865,6 +1177,11 @@ function LedgerTableRow({
         className={`border-b border-sage-100 px-3 py-3 font-medium md:sticky md:left-[var(--ledger-date-col-width)] md:z-20 md:min-w-[var(--ledger-desc-col-width)] md:max-w-[var(--ledger-desc-col-width)] md:shadow-[4px_0_8px_-4px_rgba(79,107,69,0.18)] ${surfaces.stickyCell} group-hover:bg-sage-50/80`}
       >
         {item.name}
+        {bankPending ? (
+          <span className="ml-2 inline-flex rounded-full bg-cream px-2 py-0.5 align-middle text-[11px] font-semibold text-sage-600 ring-1 ring-sage-200">
+            Pending
+          </span>
+        ) : null}
         {isIncompleteSavingsItem(item) && (
           <p className="mt-1 text-xs font-normal text-rosie-600">
             Missing savings account or transfer direction. Edit this row to link
@@ -879,6 +1196,9 @@ function LedgerTableRow({
         {item.actual_amount !== null && item.actual_amount !== undefined
           ? formatCurrency(Number(item.actual_amount))
           : "—"}
+        {includesBankCharges ? (
+          <p className="text-xs font-normal text-sage-500">Includes bank charges</p>
+        ) : null}
       </td>
       <td
         className={`border-b border-sage-100 px-3 py-3 text-right font-medium ${
@@ -901,20 +1221,34 @@ function LedgerTableRow({
           aria-label={`Mark ${item.name} as cleared`}
         />
       </td>
-      <td
-        className={`border-b border-sage-100 px-3 py-3 text-right font-semibold ${
-          projectedRunningBalance < 0 ? "text-rosie-600" : "text-sage-700"
-        }`}
-      >
-        {formatCurrency(projectedRunningBalance)}
-      </td>
-      <td
-        className={`border-b border-sage-100 px-3 py-3 text-right font-semibold ${
-          actualRunningBalance < 0 ? "text-rosie-600" : "text-sage-700"
-        }`}
-      >
-        {formatCurrency(actualRunningBalance)}
-      </td>
+      {balanceColumn === "none" ? (
+        <>
+          <td colSpan={2} className="border-b border-sage-100 px-3 py-2 text-xs text-sage-500">
+            Category plan (reserve in forecast)
+          </td>
+        </>
+      ) : (
+        <>
+          <td
+            className={`border-b border-sage-100 px-3 py-3 text-right font-semibold ${
+              actualRunningBalance < 0 ? "text-rosie-600" : "text-sage-700"
+            }`}
+          >
+            {formatCurrency(actualRunningBalance)}
+          </td>
+          {balanceColumn === "both" ? (
+            <td
+              className={`border-b border-sage-100 px-3 py-3 text-right font-semibold ${
+                projectedRunningBalance < 0 ? "text-rosie-600" : "text-sage-700"
+              }`}
+            >
+              {formatCurrency(projectedRunningBalance)}
+            </td>
+          ) : (
+            <td className="border-b border-sage-100 px-3 py-3" />
+          )}
+        </>
+      )}
       <td className="border-b border-sage-100 px-3 py-3">
         <div className="flex justify-end gap-2">
           <button type="button" disabled={isPending} onClick={onStartEdit} className={secondaryButtonClassName}>

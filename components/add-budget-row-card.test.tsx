@@ -40,7 +40,7 @@ const categories: Category[] = [
     id: "cat-1",
     user_id: "user-1",
     name: "Utilities",
-    type: "bill",
+    category_type: "expense",
     created_at: "2026-01-01T00:00:00Z",
   },
 ];

@@ -45,6 +45,7 @@ async function getAuthenticatedClient() {
 function revalidateDashboard(month: string) {
   revalidatePath("/dashboard");
   revalidatePath(`/dashboard?month=${month}`);
+  revalidatePath("/dashboard/spending-plan");
   revalidatePath("/dashboard/savings");
   revalidatePath("/dashboard/debt");
   revalidatePath("/dashboard/debt");

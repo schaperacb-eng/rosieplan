@@ -1,6 +1,7 @@
 -- Bank migration security tests (staging only).
 -- Run after migrations 1–8. Each block uses BEGIN…ROLLBACK unless noted read-only.
 -- Requires two test auth users (replace UUIDs) or use Supabase test helpers.
+-- After 20261202120000_plaid_vault_public_rpc.sql, also run sections 11–12.
 
 -- =============================================================================
 -- Read-only: RLS policies and grants inventory
@@ -91,4 +92,24 @@ begin;
 set local role authenticated;
 -- select * from public.plaid_webhook_events limit 1; -- expect 0 rows (RLS deny)
 -- select * from public.imported_transaction_provider_payloads limit 1; -- expect 0 rows
+rollback;
+
+-- =============================================================================
+-- 11) authenticated cannot execute public Vault wrappers
+-- =============================================================================
+begin;
+set local role authenticated;
+-- select public.get_plaid_access_token('00000000-0000-0000-0000-000000000000'::uuid);
+-- select public.store_plaid_access_token('00000000-0000-0000-0000-000000000000'::uuid, 'nope', null);
+-- expect: permission denied for function
+rollback;
+
+-- =============================================================================
+-- 12) authenticated cannot read or update access_token_vault_id
+-- Column grants omit the vault id; a column REVOKE alone does not override a table GRANT.
+-- =============================================================================
+begin;
+set local role authenticated;
+-- select access_token_vault_id from public.plaid_items limit 1; -- permission denied
+-- update public.plaid_items set access_token_vault_id = gen_random_uuid(); -- permission denied
 rollback;

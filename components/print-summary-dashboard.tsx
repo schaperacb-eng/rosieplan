@@ -206,7 +206,7 @@ function OverviewCards({ overview }: { overview: PrintSummaryOverview }) {
     { label: "Beginning Balance", value: overview.beginningBalance },
     { label: "Budgeted Income", value: overview.budgetedIncome },
     { label: "Budgeted Expenses", value: overview.budgetedExpenses },
-    { label: "Budgeted Running Balance", value: overview.projectedEndingBalance },
+      { label: "Forecast Ending Balance", value: overview.projectedEndingBalance },
     { label: "Actual Income", value: overview.actualIncome },
     { label: "Actual Expenses", value: overview.actualExpenses },
     { label: "Current Bank Balance", value: overview.actualEndingBalance },

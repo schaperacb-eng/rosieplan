@@ -5,6 +5,9 @@ import { usePathname } from "next/navigation";
 
 const navLinks = [
   { href: "/dashboard", label: "Budget" },
+  { href: "/dashboard/transactions", label: "Transactions", badge: true },
+  { href: "/dashboard/spending-plan", label: "Spending Plan" },
+  { href: "/dashboard/accounts", label: "Accounts" },
   { href: "/dashboard/savings", label: "Savings" },
   { href: "/dashboard/assets", label: "Assets" },
   { href: "/dashboard/debt", label: "Debt" },
@@ -12,7 +15,20 @@ const navLinks = [
   { href: "/dashboard/print", label: "Print" },
 ];
 
-export default function DashboardNav() {
+function NavLabel({ label, count }: { label: string; count: number }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {label}
+      {count > 0 ? (
+        <span className="inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-rosie-500 px-1.5 text-[11px] font-semibold leading-none text-white">
+          {count > 99 ? "99+" : count}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export default function DashboardNav({ reviewCount = 0 }: { reviewCount?: number }) {
   const pathname = usePathname();
 
   return (
@@ -33,7 +49,7 @@ export default function DashboardNav() {
                 : "text-sage-600 hover:bg-sage-50 hover:text-sage-700"
             }`}
           >
-            {link.label}
+            <NavLabel label={link.label} count={link.badge ? reviewCount : 0} />
           </Link>
         );
       })}
@@ -41,7 +57,7 @@ export default function DashboardNav() {
   );
 }
 
-export function DashboardMobileNav() {
+export function DashboardMobileNav({ reviewCount = 0 }: { reviewCount?: number }) {
   const pathname = usePathname();
 
   return (
@@ -62,7 +78,7 @@ export function DashboardMobileNav() {
                 : "border border-sage-200 bg-white text-sage-600"
             }`}
           >
-            {link.label}
+            <NavLabel label={link.label} count={link.badge ? reviewCount : 0} />
           </Link>
         );
       })}

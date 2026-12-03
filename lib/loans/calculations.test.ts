@@ -139,7 +139,7 @@ describe("loan calculations", () => {
       openingBalance: 18000,
       payments: [],
       adjustments: [],
-    } as const;
+    };
 
     expect(
       recalculateLoanBalance({

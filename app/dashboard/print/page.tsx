@@ -1,5 +1,7 @@
 import PrintSummaryDashboard from "@/components/print-summary-dashboard";
 import { parseMonthKey } from "@/lib/budget/utils";
+import { loadLinkedSpendForItems } from "@/lib/plaid/commit-review";
+import { overlayLinkedSpend } from "@/lib/plaid/review";
 import type { Budget, BudgetItem } from "@/lib/types/budget";
 import type { LoanPayment } from "@/lib/types/loan";
 import { requireUser } from "@/lib/supabase/auth";
@@ -41,6 +43,18 @@ export default async function PrintPage({ searchParams }: PrintPageProps) {
     }
 
     items = (itemsData ?? []) as BudgetItem[];
+    const linkedSpend = await loadLinkedSpendForItems(
+      supabase,
+      user.id,
+      (items as Array<BudgetItem & { source?: string | null }>).map((item) => ({
+        id: item.id,
+        type: item.type,
+        source: item.source ?? null,
+      })),
+    );
+    items = items.map((item) =>
+      overlayLinkedSpend(item, Object.hasOwn(linkedSpend, item.id) ? linkedSpend[item.id] : undefined),
+    );
   }
 
   const itemIds = items.map((item) => item.id);

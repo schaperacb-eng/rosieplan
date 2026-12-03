@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCategoryProjectionTargets,
   buildLedger,
   buildPrintSummary,
   getActualEndingBalance,
+  getCategoryExpenseReservedAmount,
 } from "@/lib/budget/utils";
 import type { BudgetItem } from "@/lib/types/budget";
 
@@ -174,5 +176,184 @@ describe("ledger ending balance consistency", () => {
       summary.currentActualBalance,
     );
     expect(printSummary.overview.actualEndingBalance).toBe(0);
+  });
+});
+
+describe("Current Bank Balance (buildLedger)", () => {
+  it("tracks cleared activity only in projectedEndingBalance", () => {
+    const items = [
+      makeItem({
+        id: "dining-budget",
+        name: "Dining Out",
+        category: "Dining Out",
+        type: "expense",
+        budget_amount: 100,
+        actual_amount: null,
+        paid: false,
+        transaction_date: "2026-07-01",
+      }),
+      makeItem({
+        id: "dining-1",
+        name: "Cafe",
+        category: "Dining Out",
+        type: "expense",
+        budget_amount: 0,
+        actual_amount: 20,
+        paid: true,
+        transaction_date: "2026-07-05",
+      }),
+      makeItem({
+        id: "dining-2",
+        name: "Restaurant",
+        category: "Dining Out",
+        type: "expense",
+        budget_amount: 0,
+        actual_amount: 26.72,
+        paid: true,
+        transaction_date: "2026-07-12",
+      }),
+    ];
+
+    expect(getCategoryExpenseReservedAmount(100, 46.72)).toBeCloseTo(53.28, 2);
+
+    const targets = buildCategoryProjectionTargets(items);
+    expect(targets.get("expense:Dining Out")).toBe(100);
+
+    const { summary } = buildLedger(1000, items);
+
+    expect(summary.actualExpenses).toBeCloseTo(46.72, 2);
+    expect(summary.currentActualBalance).toBeCloseTo(953.28, 2);
+    expect(summary.projectedEndingBalance).toBe(summary.currentActualBalance);
+  });
+
+  it("uses actual on cleared rows without changing CBB twice", () => {
+    const items = [
+      makeItem({
+        id: "dining-over",
+        name: "Dining splurge",
+        category: "Dining Out",
+        type: "expense",
+        budget_amount: 100,
+        actual_amount: 125,
+        paid: true,
+        transaction_date: "2026-07-08",
+      }),
+    ];
+
+    const { summary } = buildLedger(500, items);
+
+    expect(summary.projectedEndingBalance).toBe(375);
+    expect(summary.currentActualBalance).toBe(375);
+  });
+
+  it("totals several cleared transactions in one category", () => {
+    const items = [
+      makeItem({
+        id: "shop-budget",
+        name: "Shopping",
+        category: "Shopping",
+        type: "expense",
+        budget_amount: 200,
+        actual_amount: null,
+        paid: false,
+        transaction_date: "2026-07-02",
+      }),
+      makeItem({
+        id: "shop-1",
+        name: "Store A",
+        category: "Shopping",
+        type: "expense",
+        budget_amount: 0,
+        actual_amount: 42.5,
+        paid: true,
+        transaction_date: "2026-07-06",
+      }),
+      makeItem({
+        id: "shop-2",
+        name: "Store B",
+        category: "Shopping",
+        type: "expense",
+        budget_amount: 0,
+        actual_amount: 30,
+        paid: true,
+        transaction_date: "2026-07-15",
+      }),
+    ];
+
+    const { summary } = buildLedger(2000, items);
+
+    expect(summary.actualExpenses).toBe(72.5);
+    expect(summary.currentActualBalance).toBe(1927.5);
+    expect(summary.projectedEndingBalance).toBe(1927.5);
+  });
+
+  it("leaves CBB unchanged for uncleared category budget rows", () => {
+    const items = [
+      makeItem({
+        id: "gas-budget",
+        name: "Gas",
+        category: "Gas",
+        type: "expense",
+        budget_amount: 200,
+        actual_amount: null,
+        paid: false,
+        transaction_date: "2026-07-01",
+      }),
+    ];
+
+    const { summary } = buildLedger(1000, items);
+
+    expect(summary.currentActualBalance).toBe(1000);
+    expect(summary.projectedEndingBalance).toBe(1000);
+  });
+
+  it("applies cleared budget and actual on the same row once", () => {
+    const items = [
+      makeItem({
+        id: "gas-combined",
+        name: "Gas",
+        category: "Gas",
+        type: "expense",
+        budget_amount: 100,
+        actual_amount: 89.55,
+        paid: true,
+        transaction_date: "2026-07-08",
+      }),
+    ];
+
+    const { summary } = buildLedger(329.35, items);
+
+    expect(summary.currentActualBalance).toBeCloseTo(239.8, 2);
+    expect(summary.projectedEndingBalance).toBeCloseTo(239.8, 2);
+  });
+
+  it("adds cleared income without forecast projection in buildLedger", () => {
+    const items = [
+      makeItem({
+        id: "pay-budget",
+        name: "Paycheck",
+        category: "Salary",
+        type: "income",
+        budget_amount: 5000,
+        actual_amount: null,
+        paid: false,
+        transaction_date: "2026-07-01",
+      }),
+      makeItem({
+        id: "pay-actual",
+        name: "Paycheck deposit",
+        category: "Salary",
+        type: "income",
+        budget_amount: 0,
+        actual_amount: 5000,
+        paid: true,
+        transaction_date: "2026-07-01",
+      }),
+    ];
+
+    const { summary } = buildLedger(500, items);
+
+    expect(summary.projectedEndingBalance).toBe(5500);
+    expect(summary.currentActualBalance).toBe(5500);
   });
 });

@@ -165,12 +165,12 @@ describe("debt balance recalculation baseline", () => {
       adjustments: [
         {
           adjustment_amount: -100,
-          adjustment_type: "correction",
+          adjustment_type: "correction" as const,
           adjustment_date: "2026-07-29",
         },
         {
           adjustment_amount: 50,
-          adjustment_type: "increase_balance",
+          adjustment_type: "increase_balance" as const,
           adjustment_date: "2026-08-15",
         },
       ],

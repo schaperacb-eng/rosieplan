@@ -585,20 +585,65 @@ function roundDisplayMoney(value: number): number {
 }
 
 /**
- * Bank activity on a bill or other non-envelope line clears only the linked amount.
- * Envelope expenses keep their remainder in the category reserve instead.
- * Income remainder is handled with the same-row expected-income line.
+ * Unspent part of a cleared bill or other non-envelope line.
+ * Envelope expenses keep that remainder on the category reserve instead.
+ * Income remainder is the same-row expected-income line.
+ * A hand-marked cleared actual and a linked bank charge both count.
  */
-function linkedBankRemainder(item: BudgetItem): number {
-  if (!isLinkedBankCleared(item) || item.type === "income" || item.type === "savings") {
+function plannedRemainder(item: BudgetItem): number {
+  const countsAsCleared = item.paid || isLinkedBankCleared(item);
+  if (!countsAsCleared || item.type === "income" || item.type === "savings") {
     return 0;
   }
   if (isExpenseCategoryEnvelopeRow(item)) {
     return 0;
   }
+  if (item.actual_amount == null) {
+    return 0;
+  }
   const budget = Number(item.budget_amount);
-  const actual = item.actual_amount == null ? 0 : Number(item.actual_amount);
+  const actual = Number(item.actual_amount);
   return roundDisplayMoney(Math.max(0, budget - actual));
+}
+
+function planCycleEndForCategory(
+  category: string,
+  plans: SpendingPlanView[],
+): string | null {
+  const normalized = normalizeCategoryIdentity(category);
+  for (const plan of plans) {
+    const covered = plan.categories.some(
+      (row) => normalizeCategoryIdentity(row.category) === normalized,
+    );
+    if (covered && plan.cycleEndDate) {
+      return plan.cycleEndDate;
+    }
+  }
+  return null;
+}
+
+/** Date a remaining-planned row inside the cycle, otherwise on the budget line's own date. */
+function reserveLineDate(
+  category: string,
+  items: BudgetItem[],
+  plans: SpendingPlanView[],
+  fallback: string | null = null,
+): string | null {
+  const cycleEnd = planCycleEndForCategory(category, plans);
+  if (cycleEnd) {
+    return cycleEnd;
+  }
+  if (fallback) {
+    return fallback;
+  }
+  const normalized = normalizeCategoryIdentity(category);
+  const dated = items.find(
+    (item) =>
+      normalizeCategoryIdentity(item.category) === normalized &&
+      item.transaction_date &&
+      Number(item.budget_amount) > 0,
+  );
+  return dated?.transaction_date ?? null;
 }
 
 export function buildForecastRegister(
@@ -641,14 +686,19 @@ export function buildForecastRegister(
   for (const item of sorted) {
     const role = classifyBudgetItem(item);
     if (item.paid) {
-      const remainder = linkedBankRemainder(item);
+      const remainder = plannedRemainder(item);
       if (remainder > 0) {
         draftLines.push({
           id: `${SYNTHETIC_ID_PREFIX}linked-remainder:${item.id}`,
           kind: "scheduled_expense",
           label: `${item.name} — Remaining Planned`,
           category: item.category,
-          transactionDate: item.transaction_date,
+          transactionDate: reserveLineDate(
+            item.category,
+            sorted,
+            activePlans,
+            item.transaction_date,
+          ),
           forecastDelta: getCheckingLedgerDelta(item, remainder),
           isCalculatedReserve: true,
           overBy: null,
@@ -782,7 +832,7 @@ export function buildForecastRegister(
           kind: "category_expense_reserve",
           label: `${audit.category} — Over by ${formatCurrency(audit.overBy)}`,
           category: audit.category,
-          transactionDate: null,
+          transactionDate: reserveLineDate(audit.category, sorted, activePlans),
           forecastDelta: 0,
           isCalculatedReserve: true,
           overBy: audit.overBy,
@@ -799,7 +849,7 @@ export function buildForecastRegister(
         kind: "category_expense_reserve",
         label: `${audit.category} — Remaining Budget`,
         category: audit.category,
-        transactionDate: null,
+        transactionDate: reserveLineDate(audit.category, sorted, activePlans),
         forecastDelta: -audit.remainingReserve,
         isCalculatedReserve: true,
         overBy: null,
@@ -812,7 +862,7 @@ export function buildForecastRegister(
         kind: "category_expense_reserve",
         label: `${audit.category} — Over by ${formatCurrency(audit.overBy)}`,
         category: audit.category,
-        transactionDate: null,
+        transactionDate: reserveLineDate(audit.category, sorted, activePlans),
         forecastDelta: 0,
         isCalculatedReserve: true,
         overBy: audit.overBy,

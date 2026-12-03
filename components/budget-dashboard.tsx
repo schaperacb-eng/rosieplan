@@ -21,7 +21,6 @@ import {
 } from "@/lib/budget/utils";
 import { applySpendingPlanReservations } from "@/lib/budget/spending-plan-ledger-reservations";
 import type { ForecastRegisterResult } from "@/lib/budget/forecast-register";
-import { classifyBudgetItem } from "@/lib/budget/forecast-register";
 import type { CategoryReserveAuditRow } from "@/lib/budget/forecast-register";
 import {
   findCategoryPlanningBudgetItemId,
@@ -742,20 +741,8 @@ function LedgerTable({
     return flags;
   }, [storedItems]);
   const clearedRows = rows.filter((row) => row.item.paid);
-  const planningRows = rows.filter(
-    (row) => !row.item.paid && classifyBudgetItem(row.item) === "category_planning",
-  );
   const rowById = new Map(rows.map((row) => [row.item.id, row]));
   const budgetItems = useMemo(() => rows.map((row) => row.item), [rows]);
-  const forecastRealItemIds = useMemo(
-    () =>
-      new Set(
-        forecastView.forecastLines
-          .filter((line) => line.interactionType === "real_item" && line.budgetItemId)
-          .map((line) => line.budgetItemId!),
-      ),
-    [forecastView.forecastLines],
-  );
   const [categoryReserveDialog, setCategoryReserveDialog] =
     useState<CategoryReserveAuditRow | null>(null);
 
@@ -1002,38 +989,6 @@ function LedgerTable({
                     />
                   </td>
                 </tr>
-              );
-            })}
-            {planningRows.map((row, rowIndex) => {
-              if (
-                editingItemId === row.item.id &&
-                forecastRealItemIds.has(row.item.id)
-              ) {
-                return null;
-              }
-
-              return (
-              <LedgerTableRow
-                key={`plan-${row.item.id}`}
-                row={row}
-                rowIndex={clearedRows.length + rowIndex}
-                balanceColumn="none"
-                categories={categories}
-                savingsAccounts={savingsAccounts}
-                activeLoans={activeLoans}
-                isEditing={editingItemId === row.item.id}
-                isPending={isPending}
-                bankPending={pendingItemIds.has(row.item.id)}
-                storedActual={storedActualById.get(row.item.id) ?? null}
-                storedPaid={storedPaidById.get(row.item.id) ?? false}
-                includesBankCharges={Object.hasOwn(linkedSpendByItemId, row.item.id)}
-                onCategoryCreated={onCategoryCreated}
-                onToggleCleared={onToggleCleared}
-                onStartEdit={() => onStartEdit(row.item.id)}
-                onCancelEdit={onCancelEdit}
-                onSave={(formData) => onSave(row.item.id, formData)}
-                onDelete={() => onDelete(row.item.id, row.item.name)}
-              />
               );
             })}
           </tbody>

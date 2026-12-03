@@ -1763,4 +1763,167 @@ describe("linked bank activity on a planned line", () => {
     expect(stillPlanned?.forecastDelta).toBe(-265);
     expect(view.forecastEndingBalance).toBe(660);
   });
+
+  it("keeps a hand-cleared $75 of a $340 expense planned, and uses $360 when spending runs over", () => {
+    const partial = makeItem({
+      id: "groceries-partial",
+      name: "Groceries",
+      category: "Groceries",
+      type: "expense",
+      budget_amount: 340,
+      actual_amount: 75,
+      paid: true,
+      transaction_date: "2026-12-04",
+    });
+    const partialView = buildBudgetForecastView(1000, [partial]);
+    const partialLeft = partialView.forecastLines.find((line) => line.forecastDelta === -265);
+
+    expect(partialView.currentBankBalance).toBe(925);
+    expect(partialLeft?.forecastDelta).toBe(-265);
+    expect(partialLeft?.transactionDate).toBe("2026-12-04");
+    expect(partialView.forecastLines.some((line) => line.forecastDelta === -340)).toBe(false);
+    expect(partialView.forecastEndingBalance).toBe(660);
+
+    const over = makeItem({
+      id: "groceries-over",
+      name: "Groceries",
+      category: "Groceries",
+      type: "expense",
+      budget_amount: 340,
+      actual_amount: 360,
+      paid: true,
+      transaction_date: "2026-12-04",
+    });
+    const overView = buildBudgetForecastView(1000, [over]);
+
+    expect(overView.currentBankBalance).toBe(640);
+    expect(overView.forecastLines.some((line) => line.forecastDelta === -340)).toBe(false);
+    expect(overView.forecastLines.some((line) => line.forecastDelta === -265)).toBe(false);
+    expect(overView.forecastEndingBalance).toBe(640);
+  });
+
+  it("raises the projection by the full $820 when Bookkeeping was planned at $800", () => {
+    const received = makeItem({
+      id: "bookkeeping",
+      name: "Bookkeeping",
+      category: "Bookkeeping",
+      type: "income",
+      budget_amount: 800,
+      actual_amount: 820,
+      paid: true,
+      transaction_date: "2026-12-05",
+    });
+    const view = buildBudgetForecastView(1000, [received]);
+
+    expect(view.currentBankBalance).toBe(1820);
+    expect(view.forecastLines.filter((line) => line.kind === "scheduled_income")).toHaveLength(0);
+    expect(view.forecastEndingBalance).toBe(1820);
+  });
+});
+
+describe("spending plan remainder placement", () => {
+  it("puts Groceries remaining at the end of the cycle without reserving the full plan again", () => {
+    const plan: SpendingPlanView = {
+      id: "plan-groceries",
+      userId: TEST_USER_ID,
+      name: "Jennifer Spending Plan",
+      frequency: "every_2_weeks",
+      status: "active",
+      cycleStartDate: "2026-12-01",
+      cycleEndDate: "2026-12-14",
+      categories: [
+        {
+          id: "groc",
+          category: "Groceries",
+          budget: 340,
+          spent: 75,
+          includedInTodaysPace: false,
+          categoryId: null,
+        },
+      ],
+      recentSpending: [],
+      paceStatus: "on_pace",
+    };
+    const items = [
+      makeItem({
+        id: "rent",
+        name: "Rent",
+        category: "Housing",
+        type: "bill",
+        budget_amount: 100,
+        transaction_date: "2026-12-03",
+      }),
+      makeItem({
+        id: "groceries",
+        name: "Groceries",
+        category: "Groceries",
+        type: "expense",
+        budget_amount: 340,
+        actual_amount: 75,
+        paid: true,
+        transaction_date: "2026-12-02",
+      }),
+    ];
+
+    const view = buildBudgetForecastView(1000, items, plan, "2026-12-05");
+    const groceries = view.forecastLines.find(
+      (line) => line.label.includes("Groceries") && line.forecastDelta < 0,
+    );
+    const rentIndex = view.forecastLines.findIndex((line) => line.budgetItemId === "rent");
+    const groceriesIndex = view.forecastLines.findIndex((line) => line.id === groceries?.id);
+
+    expect(groceries?.transactionDate).toBe("2026-12-14");
+    expect(groceries?.forecastDelta).toBe(-265);
+    expect(groceriesIndex).toBeGreaterThan(rentIndex);
+    expect(view.forecastLines.filter((line) => line.forecastDelta === -340)).toHaveLength(0);
+    expect(view.forecastLines.filter((line) => line.forecastDelta === -265)).toHaveLength(1);
+    expect(view.currentBankBalance).toBe(925);
+    expect(view.forecastEndingBalance).toBe(560);
+    expect(view.forecastLines[groceriesIndex]?.forecastRunningBalance).toBe(
+      (groceriesIndex === 0
+        ? view.forecastAnchorBankBalance
+        : view.forecastLines[groceriesIndex - 1]!.forecastRunningBalance) + -265,
+    );
+  });
+
+  it("does not reserve a full groceries plan again after spending runs over", () => {
+    const plan: SpendingPlanView = {
+      id: "plan-groceries-over",
+      userId: TEST_USER_ID,
+      name: "Jennifer Spending Plan",
+      frequency: "every_2_weeks",
+      status: "active",
+      cycleStartDate: "2026-12-01",
+      cycleEndDate: "2026-12-14",
+      categories: [
+        {
+          id: "groc",
+          category: "Groceries",
+          budget: 340,
+          spent: 360,
+          includedInTodaysPace: false,
+          categoryId: null,
+        },
+      ],
+      recentSpending: [],
+      paceStatus: "on_pace",
+    };
+    const items = [
+      makeItem({
+        id: "groceries",
+        name: "Groceries",
+        category: "Groceries",
+        type: "expense",
+        budget_amount: 340,
+        actual_amount: 360,
+        paid: true,
+        transaction_date: "2026-12-02",
+      }),
+    ];
+    const view = buildBudgetForecastView(1000, items, plan, "2026-12-05");
+
+    expect(view.currentBankBalance).toBe(640);
+    expect(view.forecastLines.some((line) => line.forecastDelta === -340)).toBe(false);
+    expect(view.forecastEndingBalance).toBe(640);
+  });
 });

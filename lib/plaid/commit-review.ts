@@ -906,22 +906,26 @@ export async function loadLinkedSpendForItems(
   if (targets.length === 0) {
     return {};
   }
-  const linksResult = await supabase
-    .from("imported_transaction_ledger_links")
-    .select("budget_item_id, imported_transaction_id")
-    .eq("user_id", userId)
-    .eq("link_kind", "commit_single")
-    .in(
-      "budget_item_id",
-      targets.map((item) => item.id),
-    );
-  if (linksResult.error) {
-    if (/schema cache|does not exist/i.test(linksResult.error.message)) {
-      return {};
+  // Query in chunks so long id lists don't overflow the request URL.
+  const ID_CHUNK = 100;
+  const targetIds = targets.map((item) => item.id);
+  const linkRows: unknown[] = [];
+  for (let i = 0; i < targetIds.length; i += ID_CHUNK) {
+    const linksResult = await supabase
+      .from("imported_transaction_ledger_links")
+      .select("budget_item_id, imported_transaction_id")
+      .eq("user_id", userId)
+      .eq("link_kind", "commit_single")
+      .in("budget_item_id", targetIds.slice(i, i + ID_CHUNK));
+    if (linksResult.error) {
+      if (/schema cache|does not exist/i.test(linksResult.error.message)) {
+        return {};
+      }
+      throw new Error(linksResult.error.message);
     }
-    throw new Error(linksResult.error.message);
+    linkRows.push(...(linksResult.data ?? []));
   }
-  const links = (linksResult.data ?? []).flatMap((row) => {
+  const links = linkRows.flatMap((row) => {
     const record = row as { budget_item_id?: string; imported_transaction_id?: string };
     if (!record.budget_item_id || !record.imported_transaction_id) {
       return [];
@@ -931,15 +935,20 @@ export async function loadLinkedSpendForItems(
   if (links.length === 0) {
     return {};
   }
-  const importsResult = await supabase
-    .from("imported_transactions")
-    .select("id, amount, provider_lifecycle, superseded_by_imported_transaction_id")
-    .eq("user_id", userId)
-    .in("id", [...new Set(links.map((link) => link.importId))]);
-  if (importsResult.error) {
-    throw new Error(importsResult.error.message);
+  const importIds = [...new Set(links.map((link) => link.importId))];
+  const importRows: unknown[] = [];
+  for (let i = 0; i < importIds.length; i += ID_CHUNK) {
+    const importsResult = await supabase
+      .from("imported_transactions")
+      .select("id, amount, provider_lifecycle, superseded_by_imported_transaction_id")
+      .eq("user_id", userId)
+      .in("id", importIds.slice(i, i + ID_CHUNK));
+    if (importsResult.error) {
+      throw new Error(importsResult.error.message);
+    }
+    importRows.push(...(importsResult.data ?? []));
   }
-  const imports = (importsResult.data ?? []).flatMap((row) => {
+  const imports = importRows.flatMap((row) => {
     const record = row as {
       id?: string;
       amount?: number | string;

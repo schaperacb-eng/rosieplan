@@ -173,7 +173,10 @@ describe("linked charges on a planned line", () => {
       ],
     );
     expect(totals.allowance).toBe(95);
-    expect(overlayLinkedSpend(allowance, totals.allowance).actual_amount).toBe(95);
+    const overlaid = overlayLinkedSpend(allowance, totals.allowance);
+    expect(overlaid.actual_amount).toBe(95);
+    expect(overlaid.paid).toBe(true);
+    expect(overlaid.linkedBankCleared).toBe(true);
     expect(allowance.actual_amount).toBeNull();
 
     const withTyped = { ...allowance, actual_amount: 40 };

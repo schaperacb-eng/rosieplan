@@ -576,6 +576,31 @@ function buildSpendingPlanForecastAudit(
   };
 }
 
+function isLinkedBankCleared(item: BudgetItem): boolean {
+  return (item as BudgetItem & { linkedBankCleared?: boolean }).linkedBankCleared === true;
+}
+
+function roundDisplayMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Bank activity on a bill or other non-envelope line clears only the linked amount.
+ * Envelope expenses keep their remainder in the category reserve instead.
+ * Income remainder is handled with the same-row expected-income line.
+ */
+function linkedBankRemainder(item: BudgetItem): number {
+  if (!isLinkedBankCleared(item) || item.type === "income" || item.type === "savings") {
+    return 0;
+  }
+  if (isExpenseCategoryEnvelopeRow(item)) {
+    return 0;
+  }
+  const budget = Number(item.budget_amount);
+  const actual = item.actual_amount == null ? 0 : Number(item.actual_amount);
+  return roundDisplayMoney(Math.max(0, budget - actual));
+}
+
 export function buildForecastRegister(
   forecastAnchorBankBalance: number,
   items: BudgetItem[],
@@ -616,6 +641,21 @@ export function buildForecastRegister(
   for (const item of sorted) {
     const role = classifyBudgetItem(item);
     if (item.paid) {
+      const remainder = linkedBankRemainder(item);
+      if (remainder > 0) {
+        draftLines.push({
+          id: `${SYNTHETIC_ID_PREFIX}linked-remainder:${item.id}`,
+          kind: "scheduled_expense",
+          label: `${item.name} — Remaining Planned`,
+          category: item.category,
+          transactionDate: item.transaction_date,
+          forecastDelta: getCheckingLedgerDelta(item, remainder),
+          isCalculatedReserve: true,
+          overBy: null,
+          role: "cleared_transaction",
+          ...realForecastLineFields(item),
+        });
+      }
       continue;
     }
 

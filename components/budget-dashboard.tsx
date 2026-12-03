@@ -734,6 +734,13 @@ function LedgerTable({
     }
     return amounts;
   }, [storedItems]);
+  const storedPaidById = useMemo(() => {
+    const flags = new Map<string, boolean>();
+    for (const item of storedItems) {
+      flags.set(item.id, item.paid);
+    }
+    return flags;
+  }, [storedItems]);
   const clearedRows = rows.filter((row) => row.item.paid);
   const planningRows = rows.filter(
     (row) => !row.item.paid && classifyBudgetItem(row.item) === "category_planning",
@@ -827,6 +834,7 @@ function LedgerTable({
                   isPending={isPending}
                   bankPending={pendingItemIds.has(row.item.id)}
                   storedActual={storedActualById.get(row.item.id) ?? null}
+                  storedPaid={storedPaidById.get(row.item.id) ?? false}
                   includesBankCharges={Object.hasOwn(linkedSpendByItemId, row.item.id)}
                   onCategoryCreated={onCategoryCreated}
                   onToggleCleared={onToggleCleared}
@@ -893,6 +901,7 @@ function LedgerTable({
                     isPending={isPending}
                     bankPending={pendingItemIds.has(budgetItemId!)}
                     storedActual={storedActualById.get(budgetItemId!) ?? null}
+                    storedPaid={storedPaidById.get(budgetItemId!) ?? false}
                     includesBankCharges={Object.hasOwn(linkedSpendByItemId, budgetItemId!)}
                     onCategoryCreated={onCategoryCreated}
                     onToggleCleared={onToggleCleared}
@@ -1016,6 +1025,7 @@ function LedgerTable({
                 isPending={isPending}
                 bankPending={pendingItemIds.has(row.item.id)}
                 storedActual={storedActualById.get(row.item.id) ?? null}
+                storedPaid={storedPaidById.get(row.item.id) ?? false}
                 includesBankCharges={Object.hasOwn(linkedSpendByItemId, row.item.id)}
                 onCategoryCreated={onCategoryCreated}
                 onToggleCleared={onToggleCleared}
@@ -1071,6 +1081,7 @@ function LedgerTableRow({
   isPending,
   bankPending,
   storedActual,
+  storedPaid,
   includesBankCharges,
   onCategoryCreated,
   onToggleCleared,
@@ -1089,6 +1100,7 @@ function LedgerTableRow({
   isPending: boolean;
   bankPending: boolean;
   storedActual: number | null;
+  storedPaid: boolean;
   includesBankCharges: boolean;
   onCategoryCreated: (category: Category) => void;
   onToggleCleared: (itemId: string, cleared: boolean) => void;
@@ -1107,7 +1119,7 @@ function LedgerTableRow({
     actualAmount:
       storedActual !== null && storedActual !== undefined ? String(storedActual) : "",
     type: item.type,
-    cleared: item.paid,
+    cleared: storedPaid,
     transactionDate: normalizeTransactionDate(item.transaction_date),
     savingsAccountId: item.savings_account_id ?? "",
     savingsDirection:

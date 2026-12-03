@@ -88,16 +88,29 @@ export function chargeContribution(storedAmount: number, lineType: string): numb
 /**
  * Hand-typed actuals stay stored as entered. Linked bank charges are added on top
  * for display and budget math. No links leaves the stored actual unchanged.
+ *
+ * A non-zero linked total also marks the display copy cleared so the bank amount
+ * hits the balance. The database `paid` flag and the typed actual are not changed.
+ * `linkedBankCleared` tells the forecast to keep any unpaid remainder planned.
  */
-export function overlayLinkedSpend<T extends { actual_amount: number | null }>(
+export function overlayLinkedSpend<T extends { actual_amount: number | null; paid?: boolean }>(
   item: T,
   linkedSum: number | undefined,
-): T {
+): T & { paid?: boolean; linkedBankCleared?: boolean } {
   if (linkedSum == null || Number.isNaN(linkedSum)) {
     return item;
   }
   const manual = item.actual_amount == null ? 0 : Number(item.actual_amount);
-  return { ...item, actual_amount: roundMoney(manual + linkedSum) };
+  const actual_amount = roundMoney(manual + linkedSum);
+  if (linkedSum === 0) {
+    return { ...item, actual_amount };
+  }
+  return {
+    ...item,
+    actual_amount,
+    paid: true,
+    linkedBankCleared: true,
+  };
 }
 
 export type SpendLink = { budgetItemId: string; importId: string };

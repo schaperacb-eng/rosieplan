@@ -215,6 +215,20 @@ describe("spending plan budget ledger", () => {
     expect(view.categories.find((row) => row.category === "Gas")?.spent).toBeCloseTo(40, 2);
   });
 
+  it("counts a partial bank charge on a planned expense in the spending plan", () => {
+    const planned = expenseItem({
+      id: "shopping-plan",
+      category: "Shopping",
+      actual_amount: null,
+      transaction_date: "2026-08-05",
+    });
+    const [withBank] = withLinkedBankSpend([planned], { "shopping-plan": 75 });
+    const view = buildJenniferView(withBank ? [withBank] : []);
+
+    expect(planned.actual_amount).toBeNull();
+    expect(view.categories.find((row) => row.category === "Shopping")?.spent).toBe(75);
+  });
+
   it("adds linked bank charges on top of a typed actual", () => {
     const [item] = withLinkedBankSpend(
       [expenseItem({ id: "line", category: "Shopping", actual_amount: 10 })],

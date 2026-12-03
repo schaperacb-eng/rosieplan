@@ -8,6 +8,7 @@ import {
   buildClearedRegister,
 } from "@/lib/budget/forecast-register";
 import { buildLedger } from "@/lib/budget/utils";
+import { overlayLinkedSpend } from "@/lib/plaid/review";
 import type { BudgetItem } from "@/lib/types/budget";
 import type { SpendingPlanView } from "@/lib/types/spending-plan-ui";
 import {
@@ -1682,5 +1683,84 @@ describe("forecast register running balance accumulator", () => {
     );
     expect(flexibleLine?.forecastDelta).toBe(-flexibleRemaining);
     expect(view.spendingPlanAudit?.sameCycleOverlapRemoved).toBeGreaterThan(0);
+  });
+});
+
+describe("linked bank activity on a planned line", () => {
+  it("clears an $820 deposit against an $800 Bookkeeping income line", () => {
+    const planned = makeItem({
+      id: "7b5d2663-bookkeeping",
+      name: "Bookkeeping",
+      category: "Bookkeeping",
+      type: "income",
+      budget_amount: 800,
+      actual_amount: null,
+      paid: false,
+      transaction_date: "2026-12-05",
+    });
+
+    const display = overlayLinkedSpend(planned, 820);
+
+    expect(planned.actual_amount).toBeNull();
+    expect(planned.paid).toBe(false);
+    expect(display.actual_amount).toBe(820);
+    expect(display.paid).toBe(true);
+
+    const view = buildBudgetForecastView(1000, [display]);
+    const { summary } = buildLedger(1000, [display]);
+
+    expect(view.clearedRows).toHaveLength(1);
+    expect(view.clearedRows[0]?.actualDelta).toBe(820);
+    expect(view.currentBankBalance).toBe(1820);
+    expect(summary.currentActualBalance).toBe(1820);
+    expect(view.forecastLines.filter((line) => line.kind === "scheduled_income")).toHaveLength(0);
+    expect(view.forecastEndingBalance).toBe(1820);
+  });
+
+  it("clears $75 of a $340 expense and leaves $265 planned", () => {
+    const planned = makeItem({
+      id: "shopping-plan",
+      name: "Shopping",
+      category: "Shopping",
+      type: "expense",
+      budget_amount: 340,
+      actual_amount: null,
+      paid: false,
+      transaction_date: "2026-12-05",
+    });
+
+    const display = overlayLinkedSpend(planned, 75);
+    const view = buildBudgetForecastView(1000, [display]);
+    const { summary } = buildLedger(1000, [display]);
+    const stillPlanned = view.forecastLines.find((line) => line.forecastDelta === -265);
+
+    expect(planned.paid).toBe(false);
+    expect(display.actual_amount).toBe(75);
+    expect(display.paid).toBe(true);
+    expect(view.clearedRows[0]?.actualDelta).toBe(-75);
+    expect(view.currentBankBalance).toBe(925);
+    expect(summary.currentActualBalance).toBe(925);
+    expect(stillPlanned?.forecastDelta).toBe(-265);
+    expect(view.forecastLines.some((line) => line.forecastDelta === -340)).toBe(false);
+    expect(view.forecastEndingBalance).toBe(660);
+  });
+
+  it("keeps the unpaid part of a planned bill after a partial bank charge", () => {
+    const planned = makeItem({
+      id: "insurance",
+      name: "Car insurance",
+      category: "Insurance",
+      type: "bill",
+      budget_amount: 340,
+      actual_amount: null,
+      paid: false,
+    });
+    const display = overlayLinkedSpend(planned, 75);
+    const view = buildBudgetForecastView(1000, [display]);
+    const stillPlanned = view.forecastLines.find((line) => line.label.includes("Remaining Planned"));
+
+    expect(view.currentBankBalance).toBe(925);
+    expect(stillPlanned?.forecastDelta).toBe(-265);
+    expect(view.forecastEndingBalance).toBe(660);
   });
 });
